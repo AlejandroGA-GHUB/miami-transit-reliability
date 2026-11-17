@@ -21,4 +21,6 @@ The full design and decision log are in `docs/spec.md`. Read §1 (working agreem
 
 ## Commands
 - Pipeline tests: `cd pipeline && pytest`; lint: `ruff check . && ruff format --check .`
+- Collector tests: `cd collector && npm test && npm run typecheck`
+- Compaction: `cd pipeline && transit-pipeline --env-file ../.env compact [--dry-run] [--date YYYY-MM-DD]`
 - Feed probe: `node --env-file=.env scripts/probe-feeds.mjs`

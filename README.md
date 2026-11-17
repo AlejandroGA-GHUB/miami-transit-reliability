@@ -33,6 +33,14 @@ pip install -e ".[dev]"
 pytest
 ```
 
+Compact finished days of raw snapshots in R2 (needs the `R2_*` variables in `.env`):
+
+```sh
+cd pipeline
+transit-pipeline --env-file ../.env compact --dry-run   # report sizes only
+transit-pipeline --env-file ../.env compact             # archive + verify + delete raw
+```
+
 Check the live feeds (needs `SWIFTLY_API_KEY` in `.env`; makes 2 API requests):
 
 ```sh

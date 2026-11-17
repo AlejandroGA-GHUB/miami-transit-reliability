@@ -236,12 +236,16 @@ All thresholds live in a single config file (`pipeline/config.yaml`) and are lis
 
 ### 9.2 R2 key layout
 ```
-raw/{agency}/{feed}/{YYYY-MM-DD}/{HHmmss}.pb[.gz]     # UTC fetch time in the key
-heartbeat/{agency}/{YYYY-MM-DD}.ndjson                # or one object per run, merged daily
-gtfs/{agency}/{sha256}.zip
-gtfs/{agency}/index.json
+raw/{agency}/{feed}/{YYYY-MM-DD}/{HHmmss}.pb        # UTC minute in the key; heartbeat in custom metadata
+raw/{agency}/{feed}/{YYYY-MM-DD}/{HHmmss}.err.json  # written instead of .pb when a fetch fails
+archive/{agency}/{feed}/{YYYY-MM-DD}.tar.zst        # compacted day (tar + manifest with SHA-256), raw deleted
+control/{agency}/state.json                          # budget state the collector obeys (pause flags)
+control/{agency}/usage/{YYYY-MM-DD}.json             # hourly storage measurement
+gtfs/{agency}/fetched/{YYYY-MM-DDTHHmmssZ}.zip      # static GTFS copies; pipeline dedupes into {sha256}.zip
+gtfs/{agency}/latest.json
 processed/{agency}/... (written by the pipeline, §10)
 ```
+**As built (2026-11-17):** heartbeats are object metadata (no separate heartbeat objects), and every scheduled fetch leaves exactly one `.pb` or `.err.json`. Compaction runs daily (`.github/workflows/compact.yml`, `transit-pipeline compact`), moved up from phase 4 to keep storage flat.
 Appending to a single NDJSON file isn't possible in R2, so either write one small heartbeat object per run or put the heartbeat in object metadata. **Check the R2 operation counts against the free tier (§13).**
 
 ### 9.3 Compression
