@@ -456,7 +456,9 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-17 | Commit policy: Claude commits at meaningful checkpoints and the user pushes. |
 | 2026-11-17 | **Collector live since 2026-11-17 20:39 UTC** (Worker `transit-collector`; crons `* * * * *`, `7 * * * *`, `15 9 * * *`). New cron triggers took about 10 minutes to start firing after deploy. The static GTFS fetch returned HTTP 403 in a local test; check it from the deployed Worker. Fallback: fetch from GitHub Actions or the Mobility Database (mdb-331). |
 | 2026-11-17 | R2 API token (Object Read & Write, scoped to this bucket) created for the compaction/pipeline jobs. Local `.env` keys: `SWIFTLY_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. |
-| | Measured 24h feed sizes / Worker CPU time: _pending_ |
+| 2026-11-17 | Repo created: `github.com/AlejandroGA-GHUB/miami-transit-reliability`, with R2 secrets set for Actions. Made **private while in development** (2,000 Actions min/month; expected use 200–400). Plan to make it public at launch. |
+| 2026-11-17 | Worker CPU time measured in production: **2 ms** per run with both feeds (limit 10 ms). |
+| | Measured 24h feed sizes / compression ratio: _pending_ |
 
 ---
 
