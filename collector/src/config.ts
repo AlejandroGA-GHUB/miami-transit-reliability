@@ -1,0 +1,45 @@
+export interface FeedConfig {
+  /** Short name used in R2 keys. */
+  name: string;
+  /** Path segment after `{base}/{agency}/`. */
+  path: string;
+  /** Fetch when (UTC minute since epoch) % everyMinutes === 0. */
+  everyMinutes: number;
+  /** Larger responses are rejected rather than stored (runaway guard). */
+  maxBytes: number;
+}
+
+// Measured 2026-11-17: VP ~52 KB, TU ~930-950 KB uncompressed.
+export const FEEDS: readonly FeedConfig[] = [
+  { name: "vehicle-positions", path: "gtfs-rt-vehicle-positions", everyMinutes: 1, maxBytes: 1_000_000 },
+  { name: "trip-updates", path: "gtfs-rt-trip-updates", everyMinutes: 5, maxBytes: 4_000_000 },
+];
+
+export const TRIP_UPDATES_FEED = "trip-updates";
+/** Generic and honest. Deliberately carries no personal details. */
+export const USER_AGENT = "transit-reliability-collector/0.1";
+export const FETCH_TIMEOUT_MS = 10_000;
+export const STATIC_FETCH_TIMEOUT_MS = 60_000;
+export const STATIC_MAX_BYTES = 100_000_000;
+
+// Must match wrangler.jsonc triggers.
+export const CRON_COLLECT = "* * * * *";
+export const CRON_BUDGET = "7 * * * *";
+export const CRON_STATIC = "15 9 * * *";
+
+/**
+ * R2 free tier: 10 GB-month of storage. Decimal GB is the smaller reading of "10 GB",
+ * so it gives the safer threshold. The whole account shares this allowance, and this is
+ * the account's only bucket.
+ */
+export const R2_FREE_STORAGE_BYTES = 10_000_000_000;
+
+/** Fractions of the free storage allowance. */
+export const BUDGET = {
+  /** Flag for the user (surfaced by the daily pipeline from phase 4). */
+  warn: 0.4,
+  /** Stop storing trip updates, the largest feed. */
+  pauseTripUpdates: 0.5,
+  /** Stop storing anything. */
+  pauseAll: 0.7,
+} as const;

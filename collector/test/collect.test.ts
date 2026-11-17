@@ -1,0 +1,174 @@
+import { describe, expect, it } from "vitest";
+import { collectFeed, dueFeeds, runMinute } from "../src/collect";
+import { FEEDS } from "../src/config";
+import { controlStateKey } from "../src/keys";
+import { SECRET, T0, bytes, makeEnv, steppingClock, stubFetch } from "./helpers";
+
+const VP = FEEDS.find((f) => f.name === "vehicle-positions")!;
+const TU = FEEDS.find((f) => f.name === "trip-updates")!;
+const protobuf = (n: number) =>
+  new Response(bytes(n), { status: 200, headers: { "content-type": "application/x-protobuf" } });
+
+describe("dueFeeds", () => {
+  it("fetches both feeds on 5-minute boundaries and only VP otherwise", () => {
+    expect(dueFeeds(T0).map((f) => f.name)).toEqual(["vehicle-positions", "trip-updates"]);
+    for (let m = 1; m < 5; m++) {
+      expect(dueFeeds(T0 + m * 60_000).map((f) => f.name)).toEqual(["vehicle-positions"]);
+    }
+    expect(dueFeeds(T0 + 5 * 60_000)).toHaveLength(2);
+  });
+
+  it("schedules exactly 1,440 VP and 288 TU fetches per UTC day", () => {
+    const counts: Record<string, number> = {};
+    for (let m = 0; m < 1440; m++) {
+      for (const f of dueFeeds(Date.UTC(2026, 10, 17) + m * 60_000)) counts[f.name] = (counts[f.name] ?? 0) + 1;
+    }
+    expect(counts).toEqual({ "vehicle-positions": 1440, "trip-updates": 288 });
+  });
+
+  it("stays within the Swiftly limit of 180 requests per 15 minutes", () => {
+    let requests = 0;
+    for (let m = 0; m < 15; m++) requests += dueFeeds(T0 + m * 60_000).length;
+    expect(requests).toBeLessThanOrEqual(180);
+    expect(requests).toBe(18);
+  });
+});
+
+describe("collectFeed", () => {
+  it("stores the body unchanged with heartbeat metadata, and sends the key as Authorization", async () => {
+    const { env, bucket } = makeEnv();
+    const { fn, calls } = stubFetch(() => protobuf(1234));
+    const result = await collectFeed(env, VP, T0, fn, steppingClock(T0 + 500, 250));
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.url).toBe("https://api.example.test/real-time/miami/gtfs-rt-vehicle-positions");
+    const headers = calls[0]!.init?.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(SECRET);
+    expect(headers["User-Agent"]).toBe("transit-reliability-collector/0.1");
+
+    expect(result).toMatchObject({ ok: true, status: 200, bytes: 1234, latencyMs: 250 });
+    const stored = bucket.objects.get("raw/miami/vehicle-positions/2026-11-17/150000.pb")!;
+    expect(stored.body).toEqual(bytes(1234));
+    expect(stored.customMetadata).toEqual({
+      scheduledAt: "2026-11-17T15:00:00.000Z",
+      fetchedAt: "2026-11-17T15:00:00.500Z",
+      status: "200",
+      latencyMs: "250",
+      bytes: "1234",
+      contentType: "application/x-protobuf",
+    });
+    expect(bucket.ops.put).toBe(1);
+  });
+
+  it("writes an error marker instead of the body on HTTP errors, without leaking the key", async () => {
+    const { env, bucket } = makeEnv();
+    const { fn } = stubFetch(() => new Response(`bad key ${SECRET}`, { status: 401 }));
+    const result = await collectFeed(env, TU, T0, fn, steppingClock(T0));
+
+    expect(result).toMatchObject({ ok: false, status: 401, error: "HTTP 401" });
+    expect(bucket.objects.has("raw/miami/trip-updates/2026-11-17/150000.pb")).toBe(false);
+    const marker = bucket.text("raw/miami/trip-updates/2026-11-17/150000.err.json")!;
+    expect(JSON.parse(marker)).toMatchObject({ feed: "trip-updates", status: "401", error: "HTTP 401" });
+    expect(marker).not.toContain(SECRET);
+  });
+
+  it("records network errors and timeouts, redacting the key from the message", async () => {
+    const { env, bucket } = makeEnv();
+    const { fn } = stubFetch(() => {
+      throw new Error(`connect failed for ${SECRET}`);
+    });
+    const result = await collectFeed(env, VP, T0, fn, steppingClock(T0));
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("<redacted>");
+    expect(result.error).not.toContain(SECRET);
+    expect(bucket.text("raw/miami/vehicle-positions/2026-11-17/150000.err.json")).not.toContain(SECRET);
+  });
+
+  it("rejects empty bodies", async () => {
+    const { env } = makeEnv();
+    const { fn } = stubFetch(() => new Response(new Uint8Array(0), { status: 200 }));
+    expect((await collectFeed(env, VP, T0, fn, steppingClock(T0))).error).toBe("empty body");
+  });
+
+  it("rejects bodies over the per-feed cap, whether or not content-length is declared", async () => {
+    const { env, bucket } = makeEnv();
+    const over = VP.maxBytes + 1;
+
+    const undeclared = stubFetch(() => protobuf(over));
+    const r1 = await collectFeed(env, VP, T0, undeclared.fn, steppingClock(T0));
+    expect(r1.error).toMatch(/exceeds cap/);
+
+    const declared = stubFetch(
+      () => new Response(bytes(10), { status: 200, headers: { "content-length": String(over) } }),
+    );
+    const r2 = await collectFeed(env, VP, T0 + 60_000, declared.fn, steppingClock(T0));
+    expect(r2.error).toMatch(/declared size/);
+
+    expect([...bucket.objects.keys()].every((k) => k.endsWith(".err.json"))).toBe(true);
+  });
+
+  it("reports R2 write failures instead of throwing", async () => {
+    const { env, bucket } = makeEnv();
+    bucket.failPuts = true;
+    const { fn } = stubFetch(() => protobuf(10));
+    const result = await collectFeed(env, VP, T0, fn, steppingClock(T0));
+    expect(result.ok).toBe(false);
+    expect(result.error).toMatch(/R2 put failed/);
+  });
+});
+
+describe("runMinute", () => {
+  const ok = () => stubFetch(() => protobuf(100));
+
+  it("fetches both feeds in parallel on a 5-minute boundary", async () => {
+    const { env, bucket } = makeEnv();
+    const { fn, calls } = ok();
+    const result = await runMinute(env, T0, fn, steppingClock(T0));
+    expect(calls).toHaveLength(2);
+    expect(result.feeds.every((f) => f.ok)).toBe(true);
+    expect(result.paused).toEqual([]);
+    // 1 control-state read + 2 writes per run: the per-minute op budget.
+    expect(bucket.ops).toEqual({ get: 1, put: 2, list: 0 });
+  });
+
+  it("skips trip updates when the budget check paused them", async () => {
+    const { env, bucket } = makeEnv();
+    await bucket.put(controlStateKey("miami"), JSON.stringify({ pauseTripUpdates: true, pauseAll: false }));
+    const { fn, calls } = ok();
+    const result = await runMinute(env, T0, fn, steppingClock(T0));
+    expect(calls.map((c) => c.url)).toEqual(["https://api.example.test/real-time/miami/gtfs-rt-vehicle-positions"]);
+    expect(result.paused).toEqual(["trip-updates"]);
+  });
+
+  it("rounds an off-minute scheduled time down to the minute for keys and due feeds", async () => {
+    const { env, bucket } = makeEnv();
+    const { fn } = ok();
+    const result = await runMinute(env, T0 + 21_585, fn, steppingClock(T0));
+    expect(result.scheduledAt).toBe("2026-11-17T15:00:00.000Z");
+    expect([...bucket.objects.keys()].sort()).toEqual([
+      "raw/miami/trip-updates/2026-11-17/150000.pb",
+      "raw/miami/vehicle-positions/2026-11-17/150000.pb",
+    ]);
+  });
+
+  it("fetches and stores nothing when everything is paused", async () => {
+    const { env, bucket } = makeEnv();
+    await bucket.put(controlStateKey("miami"), JSON.stringify({ pauseTripUpdates: true, pauseAll: true }));
+    const putsBefore = bucket.ops.put;
+    const { fn, calls } = ok();
+    const result = await runMinute(env, T0, fn, steppingClock(T0));
+    expect(calls).toHaveLength(0);
+    expect(bucket.ops.put).toBe(putsBefore);
+    expect(result.paused).toEqual(["vehicle-positions", "trip-updates"]);
+  });
+
+  it("pauses trip updates when the control state is unreadable", async () => {
+    const { env, bucket } = makeEnv();
+    await bucket.put(controlStateKey("miami"), "{not json");
+    const { fn } = ok();
+    const result = await runMinute(env, T0, fn, steppingClock(T0));
+    expect(result.paused).toEqual(["trip-updates"]);
+    expect(result.feeds.map((f) => f.feed)).toEqual(["vehicle-positions"]);
+  });
+});
