@@ -33,7 +33,7 @@ pip install -e ".[dev]"
 pytest
 ```
 
-Check the live feeds (needs `API_KEY` in `.env`; makes 2 API requests):
+Check the live feeds (needs `SWIFTLY_API_KEY` in `.env`; makes 2 API requests):
 
 ```sh
 node --env-file=.env scripts/probe-feeds.mjs

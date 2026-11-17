@@ -5,7 +5,7 @@ The full design and decision log are in `docs/spec.md`. Read §1 (working agreem
 ## Hard rules
 - **R2 free tier is a hard cap:** 10 GB storage, 1M Class A ops, 10M Class B ops per month. Design for at most 50% of each. Show the projected usage before deploying anything that touches R2. LIST counts as Class A.
 - **Swiftly API:** 180 requests per 15 minutes, shared by everything that uses the key.
-- **Never read `.env`.** Load `API_KEY` through `node --env-file=.env` or a Wrangler secret, and never print it.
+- **Never read `.env`.** It holds `SWIFTLY_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Load them through `node --env-file=.env` (or the pipeline's own loader) or as secrets, and never print them.
 - $0 infrastructure: only Cloudflare free tier (Workers, R2, Pages) and GitHub free tier.
 - Work one phase at a time (spec §15). Stop after each phase and report what changed, how it was tested, and any caveats.
 - Claude commits at meaningful checkpoints (conventional messages, no attribution trailers). Only the user pushes.

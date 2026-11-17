@@ -12,9 +12,9 @@ import { gzipSync } from "node:zlib";
 const AGENCY = "miami";
 const FEEDS = ["gtfs-rt-vehicle-positions", "gtfs-rt-trip-updates"];
 
-const key = process.env.API_KEY;
+const key = process.env.SWIFTLY_API_KEY;
 if (!key) {
-  console.error("API_KEY is not set");
+  console.error("SWIFTLY_API_KEY is not set");
   process.exit(1);
 }
 const outDir = process.argv[2];
