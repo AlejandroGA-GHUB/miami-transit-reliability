@@ -1,0 +1,482 @@
+# Next Project: Miami-Dade Transit Reliability Tracker
+
+> **Status:** Planned. Spec written 2026-11-15. Not started.
+> **Working name:** TBD (see §17). Use a neutral name with no county logos or branding.
+> **Handoff note:** This file is the complete brief for a new Claude Code session. Read all of it before writing code. Facts marked **[VERIFY]** came from research but haven't been confirmed against the live system.
+
+---
+
+## 0. Summary
+
+**What:** An open-source, public service that records Miami-Dade Transit's real-time vehicle data around the clock and compares it with the published schedule. It measures, per route and per day:
+1. **Unobserved trips** ("ghost buses"): scheduled trips that never appeared in the real-time data.
+2. **On-time performance** at timepoints and stops.
+3. **Headway reliability** on frequent routes (every 15 minutes or better): gaps, bunching, excess wait.
+4. **Feed health:** how complete and correct the county's own data is.
+
+Results are published as a static dashboard and open downloadable datasets, with the methodology documented in full.
+
+**Why it matters:** The 2025–26 "Better Bus Network" redesign brought rider complaints about unpredictable service and overcrowding. The county acknowledges ghost buses but publishes no route-level numbers. Service was also cut in July 2026, which gives natural before/after comparisons (sources in §19).
+
+**Who it's for:**
+- **Primarily:** the owner's resume and portfolio (general SWE and QA roles).
+- **Secondarily:** real users: riders, Transit Alliance Miami, local reporters (WLRN, Miami Herald), county commissioners.
+
+**Cost:** **$0** apart from the already-owned domain `alejandroga.dev`. The only allowed services are Cloudflare's free tier (Workers, R2, Pages) and GitHub's free tier (public repo plus Actions).
+
+**Stack:**
+- **Collector:** TypeScript (Cloudflare Worker).
+- **Pipeline:** Python (DuckDB, Polars, gtfs-realtime-bindings).
+- **Frontend:** TypeScript + React (Vite).
+- **Data format:** Parquet.
+
+**License:** MIT (or Apache-2.0, user's choice at repo setup). Public GitHub repo under `github.com/AlejandroGA-GHUB`.
+
+---
+
+## 1. Goals and working agreement
+
+**Main goal:** Replace "Personal Expense Tracker" on the resume with a project that shows:
+- a production data pipeline that runs continuously and is owned end to end,
+- real data volume,
+- measured accuracy checked against data the owner collected in person,
+- a public product with real outside users.
+
+It must work well for both **general SWE** and **QA engineering** applications.
+
+**Not a goal:** making money.
+
+**How to work in each session (required):**
+- **One phase at a time.** Build one phase or sub-section (§15), test it end to end, then **stop**. Report what changed, how it was tested, and any caveats, and wait for the user to approve the next section. **Claude commits** at meaningful checkpoints (conventional `type(scope): summary` messages, no spam commits, no attribution trailers). **Only the user pushes.**
+- **Keep each diff scoped** to that section, plus any docs it makes stale.
+- **No browser automation for UI testing.** Don't drive Claude in Chrome to test the dashboard. Test through the CLI, unit tests and the build. List the UI checks the user should do by hand.
+- **Measured numbers only.** README and resume numbers must come from real runs. Never invent or project them.
+- **Watch local disk.** The user's C: drive was about 88% full (Nov 2026), so keep local caches and sample data small. Bulk data lives in R2, not on the local disk.
+- **No paid services, and no "free trial" that turns into charges.**
+
+---
+
+## 2. Background (from research on 2026-11-15)
+
+- **Riders' complaints:** WLRN (Apr 2026) reports unpredictable trips and overcrowding after the Better Bus Network rollout, especially on routes **100** and **77**. The number of frequent routes (every 15 minutes or better) rose from 5 to **19**.
+- **The county's position:** it says ghost trips are "carefully monitored," with no public route-level figures.
+- **Service cuts:** in July 2026 one route was removed and three were halved in frequency, saving about $2M a year (Miami Today).
+- **Ridership:** dropped 2–10% a month from Oct–Dec 2025 (Planetizen, citing the Miami Herald).
+- **Data available:**
+  - The static schedule (GTFS) is public.
+  - Real-time GTFS-RT is provided by **Swiftly** and needs a free API key requested through a form. It covers Miami-Dade buses, Metrorail, Metromover and the Coral Gables Trolley.
+  - The county also has its own transit API (`mdcware.miamidade.gov`).
+- **Known feed quality issues:** MobilityData's quality report (May 2026) shows errors and warnings in the county's static schedule.
+
+---
+
+## 3. Prior work and what's different
+
+| Project | What it does | Relation to this project |
+|---|---|---|
+| **Chi Hack Night "Ghost Buses"** (Chicago, open source, `chihacknight/chn-ghost-buses`, launched Nov 2022) | Counts distinct trips seen in real-time data vs. trips scheduled, per route per day. Ran into the "which schedule version applies" problem and used the last version published each day | **Adopt this method for the unobserved-trip metric and credit it** in the README and methodology. Check their repo's license before copying any code. |
+| **Transit Alliance Miami "Metrorail Audit"** (2018) | Metrorail delay tracking | Older, rail only. Possible partner or user, so contact them in phase 6 |
+| **wayline-miami** (`cscape/wayline-miami`) | Old community tool that produced Miami vehicle-position data | No reliability analysis. Not a competitor |
+| Swiftly (the vendor) | Sells analytics to the agency | Not public |
+
+**What's different here:**
+- Miami-specific, and ongoing.
+- Analysis after the redesign.
+- **Headway and bunching analysis** for frequent routes.
+- A public **feed health** report.
+- **Accuracy measured against ground-truth rides.**
+- Open data downloads.
+
+It doesn't have to be the only project of its kind, just not a generic one.
+
+---
+
+## 4. Scope
+
+**In scope (v1):**
+- Miami-Dade bus routes. Metrorail and Metromover only if they're in the same feed and cheap to include; they're secondary.
+- The metrics in §5, published daily.
+- A public dashboard, methodology page, data downloads and feed health page.
+- An accuracy report backed by ground-truth observations.
+
+**Out of scope (v1):**
+- Rider trip planning or arrival predictions. This isn't a bus-tracker app.
+- Push notifications or user accounts.
+- Any AI or machine-learning models. Plain statistics and geometry are enough.
+- Paid infrastructure.
+- Any branding that implies affiliation with Miami-Dade County, DTPW or Swiftly.
+
+**Possible later (phase 7):** other cities through the feed adapter, a weekly digest or RSS feed, alerts when a route's reliability drops.
+
+---
+
+## 5. Definitions and metrics
+
+All thresholds live in a single config file (`pipeline/config.yaml`) and are listed on the methodology page. **Before finalizing, check MDT's official definitions, e.g. its on-time window, and match them where they're public. [VERIFY]**
+
+**Service date:** the date a trip belongs to in GTFS terms. Trips can run past midnight: a time of `25:10:00` belongs to the previous service date. Timezone is `America/New_York`, including DST transitions.
+
+**Scheduled trip:** a `trip_id` from the static schedule whose `service_id` is active on the service date (from `calendar.txt` plus exceptions in `calendar_dates.txt`), using the schedule version in effect that day (§10.3).
+
+**Observed trip:** a scheduled trip that appears in the real-time vehicle data with at least `min_obs` position reports (default 3) assigned to its `trip_id` and showing forward progress along the route shape. An alternative match by route, direction and start time, for feeds missing `trip_id`, is a **[VERIFY]**-dependent fallback.
+
+**Canceled trip:** a trip explicitly marked `CANCELED` in trip updates. Reported separately from unobserved trips; a canceled trip that was announced is better than a silent ghost.
+
+**Unobserved-trip rate:** per route and day, `(scheduled − observed − canceled) / scheduled`. **Call it "unobserved," not "didn't run."** A bus with a broken GPS unit looks the same (see §12).
+
+**Coverage (confidence):** the share of the service day's minutes for which the collector has a valid snapshot (§9.4), and the share of the agency's active vehicles that report positions. **Every metric is shown with its coverage**, and days below `min_coverage` (default 90%) are flagged or greyed out.
+
+**On-time performance:** estimated arrival at timepoints (or at every stop, configurable), compared with the scheduled arrival. Default window: **1 minute early to 5 minutes late** (a common US convention; configurable).
+
+**Headway metrics (frequent routes only):**
+- **Headway:** the time between consecutive vehicles on the same route and direction at the same stop.
+- **Excess wait time:** actual average wait minus scheduled average wait, using the standard formula wait = Σh² / (2·Σh).
+- **Bunching:** headway < `bunch_ratio` × scheduled headway (default 0.25).
+- **Gap:** headway > `gap_ratio` × scheduled headway (default 2.0).
+
+**Feed health:**
+- How often the feed was available, and how fresh it was (feed header timestamp vs. fetch time).
+- The share of vehicles without a `trip_id`.
+- `trip_id`s that don't match the schedule.
+- Impossible jumps in position.
+- Static schedule validator findings.
+
+---
+
+## 6. Data sources
+
+| Source | Access | Details |
+|---|---|---|
+| Static GTFS | Public, no key | `https://www.miamidade.gov/transit/googletransit/current/google_transit.zip`, from the county's [open data page](https://www.miamidade.gov/global/transportation/open-data-feeds.page) |
+| GTFS-RT (Swiftly) | **API key granted** (see §18). Docs: https://realtime-docs.goswift.ly/ | **Confirmed 2026-11-17:** `https://api.goswift.ly/real-time/miami/gtfs-rt-vehicle-positions` and `.../gtfs-rt-trip-updates`. The key goes in the `Authorization` header (raw key, no prefix). Responses are uncompressed protobuf (`application/x-protobuf`). Alerts are **not enabled** for this key. Limit: **180 requests / 15 min**. One trip-updates call returns the whole system |
+| County transit API | Unknown | `https://mdcware.miamidade.gov/swagger/ui/index`. A backup source; explore in phase 0 |
+| Fallback feed for development | Public, no key | Use any agency's public GTFS-RT feed that needs no key to develop the pipeline before the Miami key arrives (e.g. MBTA's public feeds **[VERIFY]**). It also exercises the multi-source adapter |
+
+**Key request (the user does this):** state the use plainly: polling about once a minute, archiving, and publishing aggregate statistics and derived open data. Ask about rate limits and redistribution terms. **Save the written reply** and record its terms in §18.
+
+**Rule:** don't publish the raw Swiftly feed archive unless the terms allow it. Publishing derived metrics is the default plan.
+
+---
+
+## 7. Open questions (resolve in phase 0 or 1)
+
+1. Key approval timeline, rate limits, and permission to archive and publish derived data.
+2. The exact agency key and endpoints, and how authentication works.
+3. **Feed sizes** (vehicle positions and trip updates, raw and gzipped), measured over a full day. This drives the storage plan in §13.
+4. Do trip updates use `CANCELED`? Do vehicle positions carry `trip_id` reliably?
+5. Are rail and Metromover in the same feed, under separate route IDs?
+6. How often does the static schedule change, and does the county pre-publish future versions?
+7. What does the county's API offer, and is it a better source for anything?
+8. MDT's official on-time window and timepoint definitions.
+
+**Status (2026-11-17):**
+- **Q1:** answered. Key approved. The reply gave no archiving or redistribution restrictions beyond the "as is" terms.
+- **Q2:** answered. See §6.
+- **Q4:** partly answered from one snapshot. `CANCELED` is used in TU. About 70% of vehicles carry `trip_id`; the rest are probably out of service.
+- **Q5:** the snapshot had 72 route IDs. Whether rail and Metromover are included is unresolved.
+- **Q3:** needs the 24h measurement.
+- **Q6, Q7, Q8:** unresolved, deferred to after the collector is live.
+
+---
+
+## 8. Architecture
+
+```
+                 every minute (cron)                      once a day (cron)
+┌──────────────────────────────┐        ┌──────────────────────────────────────┐
+│ Collector                    │        │ Pipeline (Python)                    │
+│ Cloudflare Worker (TS)       │        │ GitHub Actions (fallback: user's PC) │
+│ - fetch VP + TU (+ alerts)   │  R2    │ - list raw snapshots for date D      │
+│ - store raw bytes            ├──────► │ - decode protobuf -> observations    │
+│ - write a heartbeat record   │ bucket │ - pick schedule version for date D   │
+│ - daily: fetch static GTFS,  │        │ - build scheduled trips              │
+│   store if it changed        │        │ - match, infer arrivals, metrics     │
+└──────────────────────────────┘        │ - write Parquet + summary JSON       │
+                                        └──────────────────┬───────────────────┘
+                                                           │ public R2 bucket or
+                                                           ▼ Pages build output
+                                        ┌──────────────────────────────────────┐
+                                        │ Static site (React + Vite)           │
+                                        │ Cloudflare Pages on a subdomain of   │
+                                        │ alejandroga.dev; precomputed JSON;   │
+                                        │ Parquet downloads; DuckDB-WASM opt.  │
+                                        └──────────────────────────────────────┘
+```
+
+**Design principles:**
+- **The collector stays minimal:** fetch and store, with no parsing. This keeps it within the free plan's CPU limit (§13) and makes it hard to break.
+- **Raw data is the source of truth.** Every derived output can be regenerated from raw files plus the archived schedule.
+- **The pipeline is idempotent per service date.** Re-running date D gives byte-identical outputs, so a missed run is fixed by running again.
+- **Missing data is explicit.** Gaps in collection are recorded and never read as ghost buses.
+- **The feed source sits behind an adapter interface** (an agency config with endpoints, auth and timezone), so a second city is a config change, not a code change.
+
+**Repo layout (monorepo):**
+```
+/collector        Cloudflare Worker (TypeScript, wrangler)
+/pipeline         Python package + CLI (uv or pip; pyproject.toml)
+  /src/...        decode, schedule, match, infer, metrics, publish
+  /tests          unit, property-based, golden-day fixtures
+  config.yaml     thresholds and agency configs
+/site             React + Vite static dashboard
+/docs             methodology.md, accuracy-report.md, data-dictionary.md, ops.md
+/groundtruth      ride logs (CSV) + protocol.md
+/.github/workflows  ci.yml, daily-pipeline.yml, deploy-site.yml
+```
+
+---
+
+## 9. Collector (Cloudflare Worker)
+
+### 9.1 Behavior
+- **Cron Trigger:** `* * * * *` (every minute). The free plan allows **5 cron triggers per account**, so 2 are enough (every-minute and daily).
+- **Each run:** fetch vehicle positions and trip updates in parallel (alerts optional, possibly every 5 minutes), with a timeout of about 10 seconds each.
+- **Store each response body unchanged** in R2, with no protobuf parsing.
+- **Write one heartbeat record per run:** timestamp, per feed HTTP status, bytes, latency, error text.
+- **Daily (separate cron):** fetch the static GTFS zip. Hash it, and store it only if the hash is new. Update a `gtfs/index.json` that maps hash to first and last seen dates.
+
+### 9.2 R2 key layout
+```
+raw/{agency}/{feed}/{YYYY-MM-DD}/{HHmmss}.pb[.gz]     # UTC fetch time in the key
+heartbeat/{agency}/{YYYY-MM-DD}.ndjson                # or one object per run, merged daily
+gtfs/{agency}/{sha256}.zip
+gtfs/{agency}/index.json
+processed/{agency}/... (written by the pipeline, §10)
+```
+Appending to a single NDJSON file isn't possible in R2, so either write one small heartbeat object per run or put the heartbeat in object metadata. **Check the R2 operation counts against the free tier (§13).**
+
+### 9.3 Compression
+Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU time in phase 1.** If it risks the 10ms limit, store uncompressed and let the daily pipeline compress and compact each day into one archive per feed.
+
+### 9.4 Secrets and operations
+- The API key goes in a Wrangler secret. It must never be committed.
+- An alerting cron isn't required for v1. The daily pipeline reports coverage, and a coverage drop is the alert. Optional: the pipeline opens a GitHub issue when coverage < threshold.
+
+---
+
+## 10. Pipeline (Python)
+
+### 10.1 Runner
+- **Primary:** a GitHub Actions workflow (`daily-pipeline.yml`), once a day at around 06:00 ET, processing the previous service date plus any unprocessed dates. R2 credentials (an S3-compatible access key) go in repo secrets.
+- **Why Actions is OK here:** one daily build-and-publish job is within "producing and publishing the project." **Don't** use Actions as the every-minute collector; that's a terms gray area and unreliable.
+- **Fallback:** the same CLI runs on the user's PC (`pipeline run --date YYYY-MM-DD`). It catches up because processing is idempotent.
+
+### 10.2 Steps for service date D
+1. **List raw snapshots** from D 03:00 local to D+1 about 04:00 local (to cover trips after midnight). Adjust the window to the latest scheduled time in that day's schedule.
+2. **Decode** with `gtfs-realtime-bindings`. Normalize vehicle positions into `vehicle_observations(ts, vehicle_id, trip_id, route_id, direction_id, lat, lon, bearing, speed, feed_ts)`, and trip updates into `trip_status(ts, trip_id, schedule_relationship, stop_time_updates…)`. Remove duplicates where the same vehicle and timestamp appear in consecutive snapshots.
+3. **Choose the schedule version** (§10.3) and load it with DuckDB or Polars.
+4. **Build scheduled trips** for D: active `service_id`s, trips, stop_times, and times converted to absolute timestamps in the right timezone, handling times ≥ 24:00 and DST.
+5. **Match** observations to scheduled trips by `trip_id`. Log unmatched `trip_id`s for feed health.
+6. **Infer arrivals** (§11).
+7. **Compute metrics** (§5) per route, direction, time-of-day band and day, plus system-wide.
+8. **Mask gaps:** using the heartbeats, mark minutes with no data. Trips scheduled entirely inside a gap count as "no data," not unobserved.
+9. **Write outputs:**
+   - `processed/{agency}/trips/service_date=D/part.parquet` (one row per scheduled trip: status, delays, coverage)
+   - `processed/{agency}/arrivals/service_date=D/part.parquet`
+   - `processed/{agency}/daily_metrics.parquet` (append or rewrite partition)
+   - `site-data/{agency}/summary/D.json` plus rolling indexes for the frontend
+10. **Record run metadata:** pipeline version (git SHA), schedule hash, input object count, output hashes.
+
+### 10.3 Schedule versioning (a known trap)
+- Archive every static schedule version (§9.1).
+- For date D, use the version whose `feed_info` or `calendar` dates cover D and that was **live on D**. Chicago found that the last version published on a given date is the best proxy.
+- If a version expires mid-period, log it and pick the newest version covering D.
+- **Never** recompute past dates with a newer schedule unless it's explicitly versioned.
+
+### 10.4 Retention (tie to §13)
+- After a date is processed and verified, compact that day's raw minute files into one compressed archive per feed (fewer objects, smaller size).
+- Keep raw data for `raw_retention_days` (default 30, adjust to measured sizes).
+- Keep processed Parquet forever.
+- Keep every static schedule zip forever (small).
+
+---
+
+## 11. Inferring arrivals from position pings
+
+1. **Project each position onto the trip's shape** (`shapes.txt`) to get distance along the shape. If a stop's `shape_dist_traveled` is missing, compute it by projecting stop coordinates onto the shape.
+2. **Clean the sequence:**
+   - Distance along the trip must not decrease (allow small backward jitter, otherwise drop the point).
+   - Drop points more than X meters from the shape (detours or GPS errors).
+   - Handle layovers at terminals (a stationary vehicle before departure).
+3. **Interpolate** the time the vehicle passed each stop's distance, using the observations just before and after. If the gap between those observations is larger than `max_interp_gap` (default 180s), mark that arrival "uncertain" and leave it out of on-time stats.
+4. **Optionally cross-check** with trip-updates arrival times where provided (Swiftly predictions/actuals **[VERIFY]**) and report how often the two agree.
+5. **Error budget:** the accuracy report (§12.3) measures interpolation error against ground-truth rides. Every on-time figure links to that measured error.
+
+---
+
+## 12. Validation and testing (the QA showcase)
+
+### 12.1 Automated tests (CI on every push: `ci.yml`)
+- **Unit tests** (pytest) for decoding, the schedule calendar, time conversion, matching, interpolation and metrics.
+- **Property-based tests** (Hypothesis):
+  - service-date math around midnight, `25:xx:xx` times, and both DST transitions;
+  - headway and excess-wait-time identities;
+  - interpolation never produces a timestamp outside its bracketing observations;
+  - rates are always between 0 and 1.
+- **Golden-day fixtures:** small hand-built schedules plus synthetic vehicle tracks with known answers (one ghost trip, one canceled trip, one late trip, one bunching pair, one collector gap). The pipeline must reproduce the expected Parquet output exactly.
+- **Reproducibility test:** running the same date twice gives identical output hashes.
+- **Static schedule validation:** run MobilityData's open-source `gtfs-validator` on each new schedule version, and show its findings on the feed-health page.
+- **Collector:** unit tests for key naming, heartbeat format and error handling (Vitest + Miniflare/Wrangler local).
+- **Frontend:** type check, build, and a few component tests. UI review is done by hand by the user (no browser automation by Claude).
+
+### 12.2 Data checks in the daily run (fail loudly or flag)
+- The scheduled trip count for D matches an independent count from the schedule.
+- No trip is counted in two statuses.
+- Coverage is computed and attached to every metric row.
+- Sudden metric jumps (e.g. a route's unobserved rate changing by more than X points day over day) are flagged for review, not hidden.
+
+### 12.3 Ground truth (the strongest resume material)
+- **Protocol** (`/groundtruth/protocol.md`): the user rides or watches buses at chosen stops and logs the real arrival times (route, direction, stop_id, vehicle number if visible, time to the second from the phone clock) into a CSV.
+- **Target:** at least 120 observations across at least 5 routes, peak and off-peak, including at least 2 frequent routes. Also note any scheduled trip that clearly never came (ghost ground truth).
+- **Output** (`docs/accuracy-report.md`): the distribution of interpolation error (median, p90, max), the ghost classification confusion matrix where ground truth exists, and the known failure modes.
+- **README metric:** e.g. "inferred arrivals within ±X s (p90) of N ground-truth observations." Only real numbers.
+
+---
+
+## 13. Hosting, limits and cost
+
+| Service | Free allowance (researched 2026-11-15) | Our use |
+|---|---|---|
+| Cloudflare Workers (Free) | 100k requests/day, **10 ms CPU per run** (network wait doesn't count), **5 cron triggers per account** | About 1,440 runs/day plus 1 daily |
+| Cloudflare R2 | **10 GB-month storage**, 1M Class A ops/month, 10M Class B ops/month, no egress fees | 2–3 writes per minute is about 90–130k Class A/month. Storage depends on feed size |
+| Cloudflare Pages | Free static hosting with a custom domain | The site |
+| GitHub (public repo) | Actions free for public repos | CI plus one daily pipeline job |
+| Domain | Already owned (`alejandroga.dev`) | Subdomain, e.g. `transit.alejandroga.dev` |
+
+**Confirm each limit on the official pages in phase 0.** Some aggregator sites contradict them.
+
+**Storage math (fill in after measuring in phase 1):**
+`daily_raw = 1440 × (VP_size + TU_size)`. Example: 100 KB a minute compressed works out to about 144 MB a day, about 4.3 GB a month, so R2's 10 GB fills in about 2 months without retention.
+
+**Ways to stay under 10 GB:** retention (§10.4), daily compaction, skipping identical snapshots (compare the feed header timestamp in the pipeline), polling trip updates less often than vehicle positions, and slower polling overnight.
+
+**Hosting options that were considered and rejected:**
+- **Oracle Always Free VM:** now 2 cores / 12 GB. Frequent "out of capacity" errors. **Oracle reclaims instances where CPU, network and memory all stay under 20% over 7 days**, and a light poller looks exactly like that. There's also a trial-end deletion risk, and it needs a card.
+- **GitHub Actions as an every-minute collector:** 5-minute minimum, runs often delayed or skipped, and a terms-of-service gray area.
+- **The user's PC as the collector:** needs to be on 24/7, and outages leave gaps.
+
+---
+
+## 14. Frontend (static site)
+
+**Pages:**
+1. **Overview:** system-wide unobserved-trip rate, on-time rate and coverage for yesterday, the last 7 days and the last 30 days, plus worst and best routes.
+2. **Route detail:** daily trend, time-of-day breakdown, direction split, a list of unobserved trips (time, scheduled trip), and on-time distribution.
+3. **Frequent routes:** headway charts, bunching and gaps, excess wait time.
+4. **Feed health:** collector uptime, feed freshness, unmatched IDs, validator findings.
+5. **Methodology:** definitions, thresholds, known limitations, credit to Chi Hack Night, a link to the accuracy report.
+6. **Data:** Parquet/CSV downloads, data dictionary, license for derived data (e.g. CC BY 4.0, subject to the Swiftly/county terms).
+7. **About:** what this is and isn't, an independence disclaimer (not affiliated with Miami-Dade County, DTPW or Swiftly), and contact.
+
+**Rules:**
+- Mostly precomputed JSON for fast pages. DuckDB-WASM is optional, for ad-hoc exploration.
+- **Every number shows its coverage or confidence.** Low-coverage days are visibly marked.
+- Wording: "unobserved," "estimated," "according to the real-time feed." Avoid accusatory language.
+- The site itself should meet WCAG 2.1 AA: chart colors with enough contrast, text alternatives or tables for charts. Mobile-friendly.
+- No county logos, colors or names that suggest an official source.
+
+---
+
+## 15. Phases (build in this order; stop after each section for the user to commit)
+
+### Phase 0: Access and setup
+- **[USER]** Submit the Swiftly API key form (link in §6). Record the response in §18.
+- **[USER]** Create a Cloudflare account (free) and the R2 bucket, and point a subdomain of `alejandroga.dev` at it.
+- Create the repo: license, README skeleton, monorepo layout (§8), `.gitignore`, a basic CI workflow.
+- Confirm the free-tier limits in §13 on the official pages, and update the table.
+- Explore the county API (`mdcware`) and write down what it offers.
+- Pick and wire up a public development feed (§6) so phases 1–2 aren't blocked waiting for the key.
+- **Done when:** the repo exists with CI passing on an empty test suite, and open questions 2, 7 and 8 are answered or logged as unresolved.
+
+### Phase 1: Collector goes live (**top priority once the key arrives; past days can't be collected later**)
+- The Worker from §9: every-minute fetch, raw storage, heartbeats, daily static schedule archiving.
+- Measure feed sizes and Worker CPU time over 24 hours, then decide on compression (§9.3) and retention (§10.4). Fill in §13's storage math.
+- **Done when:** 24 hours of uninterrupted snapshots are in R2, heartbeats show at least 99% of minutes captured, and the measured sizes are recorded in this file.
+
+### Phase 2: Pipeline core (unobserved trips + coverage)
+- Decoding, normalization, schedule versioning, building scheduled trips, matching, gap masking, unobserved/canceled/coverage metrics, Parquet output, and the CLI.
+- Golden-day fixtures and property-based tests (§12.1).
+- **Done when:** a real day's output exists; re-running gives identical hashes; scheduled trip counts match an independent count; tests are green.
+
+### Phase 3: Arrival inference, on-time and headways
+- Shape projection, interpolation, on-time metrics, headway/excess-wait/bunching/gap metrics for frequent routes.
+- Write the ground-truth protocol. **[USER]** collects the first batch of ride observations.
+- **Done when:** metrics are computed for 7+ real days and an initial accuracy measurement exists.
+
+### Phase 4: Daily automation and publishing
+- `daily-pipeline.yml`: process new dates, compact and enforce retention, publish site data, data checks (§12.2), and optionally open a GitHub issue when coverage drops.
+- **Done when:** 7 days in a row run unattended, and a deliberately skipped day is caught up correctly.
+
+### Phase 5: Dashboard
+- The site from §14 on Cloudflare Pages at the chosen subdomain.
+- **Done when:** the site builds and deploys from CI, every page renders real data, and the user has done the UI check by hand.
+
+### Phase 6: Accuracy, documentation and outreach
+- Finish the ground-truth batch (120+ observations). Write `accuracy-report.md`, `methodology.md` and `data-dictionary.md`.
+- README with architecture diagram, measured numbers, and how to run it locally.
+- **[USER]** contacts Transit Alliance Miami and local transit reporters.
+- Draft resume bullets (§16) using only measured numbers.
+- **Done when:** the README numbers link to their sources, and the resume entry is drafted.
+
+### Phase 7 (optional): Extensions
+- A second agency through the adapter, an RSS or weekly digest, reliability-drop alerts, before/after comparison pages for service changes.
+
+---
+
+## 16. Resume bullet templates (fill in with measured numbers only)
+
+- *Built and operate an open-source reliability tracker for Miami-Dade Transit, collecting real-time GTFS-RT feeds every minute through a serverless Cloudflare Worker pipeline (N million vehicle positions, M days, X% collector uptime) at $0 infrastructure cost.*
+- *Designed an idempotent daily Python/DuckDB pipeline that matches real-time data to versioned GTFS schedules, measuring unobserved ("ghost") trips, on-time performance and headway bunching across N routes.*
+- *Validated inferred arrival times against N ground-truth field observations (±X s p90). Added property-based tests for DST and after-midnight service and golden-day fixtures in CI.*
+- *Published a public dashboard and open datasets used by [named outside users, only if true].*
+
+**Technologies line:** Python, DuckDB, Polars, TypeScript, React, Cloudflare Workers, Cloudflare R2, GitHub Actions, GTFS / GTFS-Realtime, Protocol Buffers, Parquet, pytest, Hypothesis.
+
+---
+
+## 17. Name
+
+Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip Miami," "Bus Pulse MIA," "On Time or Not," "Headway Watch." Check that the name isn't taken on GitHub, and that the domain or subdomain reads well.
+
+---
+
+## 18. Decisions and log
+
+| Date | Decision / event |
+|---|---|
+| 2026-11-15 | Project chosen. Spec written. Hosting set to Cloudflare Workers + R2 + Pages with a GitHub Actions daily job. Oracle VM rejected (§13). |
+| by 2026-11-17 | Swiftly API key approved. agencyKey `miami`. Enabled: GTFS-rt trip updates + vehicle positions (no alerts). Limit 180 req / 15 min. Terms: provided "as is", no warranty or liability, access revocable at any time. Nothing in the reply restricts archiving or publishing derived data; still don't publish the raw feed (§6 rule). |
+| 2026-11-17 | R2 bucket `transit-reliability-data` created. **Hard rule from the user: never exceed the R2 free tier (10 GB storage, 1M Class A, 10M Class B per month). Plan for at most 50% of each, and warn the user at 40%.** R2 has no spending cap. |
+| 2026-11-17 | Repo stays **public**. License: **MIT**. Default branch `main`. Domain corrected to `alejandroga.dev`; plan is a subdomain (e.g. `transit.alejandroga.dev`) in phase 5. |
+| 2026-11-17 | Single probe (~14:47 ET, weekday): VP **52 KB raw / 19 KB gz**, 597 vehicles, 416 with `trip_id`. TU **946 KB raw / 304 KB gz**, 1,275 trips (15 `CANCELED`), ~39k stop_time_updates (predictions for all upcoming stops). **TU every minute would be ~13 GB/month gzipped, over the limit on its own.** A 24h measurement is still needed. |
+| 2026-11-17 | Polling: VP every minute; **TU every 5 minutes**. The daily pipeline shrinks raw TU to trip-level Parquet and deletes the raw files. Projection: storage < 1 GB steady state, ~52k Class A/month. The collector keeps a size guard so it can't run past the budget. |
+| 2026-11-17 | Commit policy: Claude commits at meaningful checkpoints and the user pushes. |
+| | Collector live since: _date_ |
+
+---
+
+## 19. Research sources (2026-11-15)
+
+- WLRN, Better Bus riders still waiting (Apr 2026): https://www.wlrn.org/transportation/2026-04-24/better-bus-promised-speed-riders-are-still-waiting
+- Miami Today, route cuts saving $2M (Apr 2026): https://www.miamitodaynews.com/2026/04/15/bus-route-cuts-in-july-to-save-county-2-million/
+- Planetizen, Better Bus Network hasn't delivered: https://www.planetizen.com/news/2026/04/137431-miami-promised-better-bus-network-riders-say-it-hasnt-delivered
+- Miami-Dade Transit open data feeds: https://www.miamidade.gov/global/transportation/open-data-feeds.page
+- Swiftly API key request form: https://docs.google.com/forms/d/e/1FAIpQLScy9Jye91QPSTS3WVEU-13es0A1rT9Ep5JhAmXUZEiop7fmIw/viewform
+- Swiftly API use cases: https://swiftly.zendesk.com/hc/en-us/articles/43227501351437-API-Use-cases-Real-time-passenger-information-applications-and-integrations
+- Mobility Database, Miami-Dade feed quality: https://mobilitydatabase.org/feeds/gtfs/mdb-331
+- Chi Hack Night Ghost Buses: https://chihacknight.org/projects/2022/11/11/ghost-buses (repo: https://github.com/chihacknight/chn-ghost-buses)
+- Next City, Transit Alliance Metrorail audit (2018): https://nextcity.org/urbanist-news/new-tool-is-tracking-delays-of-miami-trains-in-real-time
+- wayline-miami: https://github.com/cscape/wayline-miami
+- Cloudflare Workers limits: https://developers.cloudflare.com/workers/platform/limits
+- Cloudflare Workers pricing: https://developers.cloudflare.com/workers/platform/pricing/
+- Oracle Always Free resources: https://docs.oracle.com/iaas/Content/FreeTier/resourceref.htm
+- GitHub additional product terms (Actions): https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features
+- GTFS Realtime reference: https://gtfs.org/realtime/
+- MobilityData GTFS validator: https://github.com/MobilityData/gtfs-validator
+
+---
+
+## 20. Checklist for a new session
+
+1. Read this whole file.
+2. Ask the user: has the API key been approved? Which phase or section is next? Fill in §18 with their answers.
+3. Work only on that section, following §1. End with what changed, how it was tested, the UI checks left for the user, and caveats. Then stop.

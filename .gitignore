@@ -1,0 +1,30 @@
+# Secrets
+.env
+.env.*
+.dev.vars
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+build/
+dist/
+
+# Node / Cloudflare
+node_modules/
+.wrangler/
+
+# Local data: bulk data lives in R2, never in git
+data/
+*.pb
+*.parquet
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
