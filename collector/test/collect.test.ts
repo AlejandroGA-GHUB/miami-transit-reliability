@@ -163,6 +163,17 @@ describe("runMinute", () => {
     expect(result.paused).toEqual(["vehicle-positions", "trip-updates"]);
   });
 
+  it("still collects vehicle positions when the control-state read throws", async () => {
+    const { env, bucket } = makeEnv();
+    bucket.failGets = true;
+    const { fn } = ok();
+    const result = await runMinute(env, T0, fn, steppingClock(T0));
+    expect(result.feeds.map((f) => [f.feed, f.ok])).toEqual([["vehicle-positions", true]]);
+    expect(result.paused).toEqual(["trip-updates"]);
+    expect(result.note).toMatch(/simulated R2 read outage/);
+    expect(bucket.objects.has("raw/miami/vehicle-positions/2026-11-17/150000.pb")).toBe(true);
+  });
+
   it("pauses trip updates when the control state is unreadable", async () => {
     const { env, bucket } = makeEnv();
     await bucket.put(controlStateKey("miami"), "{not json");

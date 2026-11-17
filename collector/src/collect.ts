@@ -16,6 +16,7 @@ export interface FeedResult {
 export interface MinuteResult {
   scheduledAt: string;
   paused: string[];
+  note?: string;
   feeds: FeedResult[];
 }
 
@@ -119,5 +120,5 @@ export async function runMinute(env: Env, scheduledTime: number, fetchFn: FetchF
     return !skip;
   });
   const feeds = await Promise.all(toFetch.map((f) => collectFeed(env, f, scheduledMs, fetchFn, now)));
-  return { scheduledAt: new Date(scheduledMs).toISOString(), paused, feeds };
+  return { scheduledAt: new Date(scheduledMs).toISOString(), paused, feeds, ...(state.note && { note: state.note }) };
 }

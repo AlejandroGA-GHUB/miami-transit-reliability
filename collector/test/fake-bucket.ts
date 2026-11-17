@@ -11,6 +11,7 @@ export class FakeBucket {
   objects = new Map<string, StoredObject>();
   ops = { put: 0, get: 0, list: 0 };
   failPuts = false;
+  failGets = false;
 
   async put(key: string, value: ArrayBuffer | string, options?: R2PutOptions): Promise<void> {
     this.ops.put++;
@@ -22,6 +23,7 @@ export class FakeBucket {
 
   async get(key: string) {
     this.ops.get++;
+    if (this.failGets) throw new Error("simulated R2 read outage");
     const obj = this.objects.get(key);
     if (!obj) return null;
     return { text: async () => new TextDecoder().decode(obj.body) };
