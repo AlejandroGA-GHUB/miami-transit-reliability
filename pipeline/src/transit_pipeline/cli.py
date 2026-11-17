@@ -30,6 +30,8 @@ def cmd_compact(args: argparse.Namespace) -> int:
     failures = 0
     for feed in feeds:
         days = args.date or pending_days(store, args.agency, feed, now)
+        if not days:
+            print(json.dumps({"feed": feed, "status": "nothing-pending", "checked_at": now.isoformat()}), flush=True)
         for day in days:
             try:
                 r = compact_day(store, args.agency, feed, day, now, dry_run=args.dry_run, level=args.level)
