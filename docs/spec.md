@@ -241,7 +241,9 @@ raw/{agency}/{feed}/{YYYY-MM-DD}/{HHmmss}.err.json  # written instead of .pb whe
 archive/{agency}/{feed}/{YYYY-MM-DD}.tar.zst        # compacted day (tar + manifest with SHA-256), raw deleted
 control/{agency}/state.json                          # budget state the collector obeys (pause flags)
 control/{agency}/usage/{YYYY-MM-DD}.json             # hourly storage measurement
-gtfs/{agency}/fetched/{YYYY-MM-DDTHHmmssZ}.zip      # static GTFS copies; pipeline dedupes into {sha256}.zip
+gtfs/{agency}/fetched/{YYYY-MM-DDTHHmmssZ}.zip      # static GTFS copies; moved by dedupe-static into:
+gtfs/{agency}/versions/{sha256}.zip                 # one copy per distinct zip, kept forever
+gtfs/{agency}/versions.json                          # index: service range + every sighting (download time, ETag)
 gtfs/{agency}/latest.json
 processed/{agency}/... (written by the pipeline, §10)
 ```
@@ -473,6 +475,7 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-18 | **Static GTFS from Cloudflare works:** the first daily run (4:15 AM ET) got `304 Not Modified` in 217 ms wall / 1 ms CPU, using the validators from `latest.json` that `archive-static` wrote. The earlier local 403 was the missing User-Agent; Cloudflare's IPs aren't blocked. No fallback needed. |
 | 2026-11-18 | Audit at 12:05 PM ET: collector coverage Nov 18 (UTC, so far) VP 1,020/1,024 (99.61%), TU 204/205; 4 missed triggers (no marker) and 1 Swiftly timeout (10 s) since go-live. GitHub scheduled runs were 75 min and ~15 h late (both found nothing pending). Storage 177.9 MB (1.78%). |
 | 2026-11-18 | **Compaction is now started by the Worker** (cron `40 0 * * *`, 7:40 PM EST) through GitHub's workflow_dispatch API, because GitHub's own schedule ran 75 min to ~15 h late. Token: fine-grained, this repo only, Actions read/write (repo contents denied), Worker secret `GITHUB_TOKEN`, local `.env` `GITHUB_API_KEY`, **expires 2027-02-16**. Each result is written to `control/miami/dispatch.json` (+1 Class A/day). GitHub's 06:40 UTC schedule stays as the backup. |
+| 2026-11-18 | **Static GTFS deduplicated by content:** `dedupe-static` (run after daily compaction) moves each download to `versions/{sha256}.zip` and records it as a *sighting* in `versions.json`. Version selection treats every sighting as a publication, so a re-published older zip takes over again from that time. Downloads are deleted only after the copy is re-read and its hash verified. |
 | | Measured 24h feed sizes: _pending_ |
 
 ---

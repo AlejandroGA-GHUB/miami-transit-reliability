@@ -25,4 +25,5 @@ The full design and decision log are in `docs/spec.md`. Read §1 (working agreem
 - Compaction: `cd pipeline && transit-pipeline --env-file ../.env compact [--dry-run] [--date YYYY-MM-DD]`
 - Coverage: `cd pipeline && transit-pipeline --env-file ../.env coverage [--date YYYY-MM-DD] [--json]`
 - Static GTFS: `cd pipeline && transit-pipeline --env-file ../.env archive-static`
+- Static GTFS dedupe: `cd pipeline && transit-pipeline --env-file ../.env dedupe-static [--dry-run]`
 - Feed probe: `node --env-file=.env scripts/probe-feeds.mjs`

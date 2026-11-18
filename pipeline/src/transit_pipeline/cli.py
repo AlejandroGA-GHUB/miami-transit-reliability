@@ -52,6 +52,18 @@ def cmd_archive_static(args: argparse.Namespace) -> int:
     return 1 if result["outcome"] == "error" else 0
 
 
+def cmd_dedupe_static(args: argparse.Namespace) -> int:
+    from .storage import r2_store_from_env
+    from .versions import dedupe_static
+
+    results = dedupe_static(r2_store_from_env(), args.agency, dry_run=args.dry_run)
+    if not results:
+        print(json.dumps({"status": "nothing-pending"}), flush=True)
+    for r in results:
+        print(json.dumps(r), flush=True)
+    return 0
+
+
 def _et(agency, day: str, hhmmss: str) -> str:
     utc = datetime.strptime(f"{day}{hhmmss}", "%Y-%m-%d%H%M%S").replace(tzinfo=UTC)
     return utc.astimezone(agency.timezone).strftime("%I:%M %p").lstrip("0")
@@ -169,6 +181,10 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("archive-static", help="store the static GTFS zip in R2 if it changed")
     p.add_argument("--url", default=DEFAULT_STATIC_URL)
     p.set_defaults(func=cmd_archive_static)
+
+    p = sub.add_parser("dedupe-static", help="move downloaded GTFS zips to one copy per SHA-256 and index them")
+    p.add_argument("--dry-run", action="store_true", help="report what would happen without writing")
+    p.set_defaults(func=cmd_dedupe_static)
 
     args = parser.parse_args(argv)
     _load_env_file(args.env_file)

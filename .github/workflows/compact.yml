@@ -52,6 +52,13 @@ jobs:
           if [ -n "$INPUT_DATE" ]; then args+=(--date "$INPUT_DATE"); fi
           if [ "$INPUT_DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           transit-pipeline "${args[@]}" | tee "$RUNNER_TEMP/compact.jsonl"
+      - name: Deduplicate static GTFS
+        if: ${{ !inputs.dry_run }}
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: transit-pipeline dedupe-static | tee -a "$RUNNER_TEMP/compact.jsonl"
       - name: Summary
         if: always()
         run: |
