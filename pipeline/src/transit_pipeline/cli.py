@@ -9,6 +9,7 @@ from datetime import UTC, datetime
 
 from .archive import DEFAULT_LEVEL
 from .compact import FEEDS, compact_day, pending_days
+from .static_gtfs import DEFAULT_STATIC_URL
 
 DEFAULT_AGENCY = "miami"
 
@@ -42,6 +43,15 @@ def cmd_compact(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_archive_static(args: argparse.Namespace) -> int:
+    from .static_gtfs import archive_static, utcnow
+    from .storage import r2_store_from_env
+
+    result = archive_static(r2_store_from_env(), args.agency, args.url, utcnow())
+    print(json.dumps(result), flush=True)
+    return 1 if result["outcome"] == "error" else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="transit-pipeline")
     parser.add_argument("--env-file", help="load credentials from this .env file (values are never printed)")
@@ -54,6 +64,10 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="build archives and report sizes without writing")
     p.add_argument("--level", type=int, default=DEFAULT_LEVEL, help="zstd level")
     p.set_defaults(func=cmd_compact)
+
+    p = sub.add_parser("archive-static", help="store the static GTFS zip in R2 if it changed")
+    p.add_argument("--url", default=DEFAULT_STATIC_URL)
+    p.set_defaults(func=cmd_archive_static)
 
     args = parser.parse_args(argv)
     _load_env_file(args.env_file)
