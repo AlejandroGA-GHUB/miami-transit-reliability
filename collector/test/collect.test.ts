@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collectFeed, dueFeeds, runMinute } from "../src/collect";
-import { FEEDS } from "../src/config";
+import { FEEDS, FETCH_ATTEMPTS } from "../src/config";
 import { controlStateKey } from "../src/keys";
 import { SECRET, T0, bytes, makeEnv, steppingClock, stubFetch } from "./helpers";
 
@@ -31,6 +31,7 @@ describe("dueFeeds", () => {
     for (let m = 0; m < 15; m++) requests += dueFeeds(T0 + m * 60_000).length;
     expect(requests).toBeLessThanOrEqual(180);
     expect(requests).toBe(18);
+    expect(requests * FETCH_ATTEMPTS).toBeLessThanOrEqual(180); // every fetch retried
   });
 });
 
@@ -56,6 +57,7 @@ describe("collectFeed", () => {
       latencyMs: "250",
       bytes: "1234",
       contentType: "application/x-protobuf",
+      attempts: "1",
     });
     expect(bucket.ops.put).toBe(1);
   });
@@ -65,7 +67,7 @@ describe("collectFeed", () => {
     const { fn } = stubFetch(() => new Response(`bad key ${SECRET}`, { status: 401 }));
     const result = await collectFeed(env, TU, T0, fn, steppingClock(T0));
 
-    expect(result).toMatchObject({ ok: false, status: 401, error: "HTTP 401" });
+    expect(result).toMatchObject({ ok: false, status: 401, error: "HTTP 401", attempts: 1 }); // 4xx: no retry
     expect(bucket.objects.has("raw/miami/trip-updates/2026-11-17/150000.pb")).toBe(false);
     const marker = bucket.text("raw/miami/trip-updates/2026-11-17/150000.err.json")!;
     expect(JSON.parse(marker)).toMatchObject({ feed: "trip-updates", status: "401", error: "HTTP 401" });
@@ -79,10 +81,34 @@ describe("collectFeed", () => {
     });
     const result = await collectFeed(env, VP, T0, fn, steppingClock(T0));
 
-    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ ok: false, attempts: 2 });
     expect(result.error).toContain("<redacted>");
     expect(result.error).not.toContain(SECRET);
     expect(bucket.text("raw/miami/vehicle-positions/2026-11-17/150000.err.json")).not.toContain(SECRET);
+  });
+
+  it("retries once after a timeout and stores the second response", async () => {
+    const { env, bucket } = makeEnv();
+    let n = 0;
+    const { fn, calls } = stubFetch(() => {
+      if (n++ === 0) throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+      return protobuf(500);
+    });
+    const result = await collectFeed(env, VP, T0, fn, steppingClock(T0));
+    expect(calls).toHaveLength(2);
+    expect(result).toMatchObject({ ok: true, bytes: 500, attempts: 2 });
+    expect(result.error).toBeUndefined();
+    expect(bucket.objects.get("raw/miami/vehicle-positions/2026-11-17/150000.pb")!.customMetadata?.attempts).toBe("2");
+    expect(bucket.ops.put).toBe(1);
+  });
+
+  it("retries a 5xx once, then writes one error marker", async () => {
+    const { env, bucket } = makeEnv();
+    const { fn, calls } = stubFetch(() => new Response("busy", { status: 503 }));
+    const result = await collectFeed(env, VP, T0, fn, steppingClock(T0));
+    expect(calls).toHaveLength(2);
+    expect(result).toMatchObject({ ok: false, status: 503, attempts: 2 });
+    expect([...bucket.objects.keys()]).toEqual(["raw/miami/vehicle-positions/2026-11-17/150000.err.json"]);
   });
 
   it("rejects empty bodies", async () => {

@@ -19,6 +19,12 @@ export const TRIP_UPDATES_FEED = "trip-updates";
 /** Generic and honest. Deliberately carries no personal details. */
 export const USER_AGENT = "transit-reliability-collector/0.1";
 export const FETCH_TIMEOUT_MS = 10_000;
+/**
+ * Swiftly occasionally stalls past the timeout (4 of ~1,300 VP fetches on 2026-11-18). One retry on a
+ * timeout, network error or 5xx recovers those within the minute; 4xx and size errors are not retried.
+ * Worst case doubles requests to 36 per 15 minutes, against Swiftly's limit of 180.
+ */
+export const FETCH_ATTEMPTS = 2;
 export const STATIC_FETCH_TIMEOUT_MS = 60_000;
 export const STATIC_MAX_BYTES = 100_000_000;
 

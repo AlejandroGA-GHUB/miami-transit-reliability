@@ -1,4 +1,4 @@
-import { FEEDS, FETCH_TIMEOUT_MS, type FeedConfig, TRIP_UPDATES_FEED, USER_AGENT } from "./config";
+import { FEEDS, FETCH_ATTEMPTS, FETCH_TIMEOUT_MS, type FeedConfig, TRIP_UPDATES_FEED, USER_AGENT } from "./config";
 import { readControlState } from "./control";
 import type { Clock, Env, FetchFn } from "./env";
 import { errorKey, rawKey } from "./keys";
@@ -10,6 +10,7 @@ export interface FeedResult {
   status: number;
   bytes: number;
   latencyMs: number;
+  attempts: number;
   error?: string;
 }
 
@@ -49,29 +50,42 @@ export async function collectFeed(
   let contentType = "";
   let body: ArrayBuffer | undefined;
   let error: string | undefined;
+  let attempts = 0;
 
-  try {
-    const res = await fetchFn(url, {
-      headers: { Authorization: env.SWIFTLY_API_KEY, Accept: "application/x-protobuf", "User-Agent": USER_AGENT },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    });
-    status = res.status;
-    contentType = res.headers.get("content-type") ?? "";
-    const declared = Number(res.headers.get("content-length"));
-    if (Number.isFinite(declared) && declared > feed.maxBytes) {
-      error = `declared size ${declared} exceeds cap ${feed.maxBytes}`;
-      await res.body?.cancel();
-    } else {
-      const buf = await res.arrayBuffer();
-      bytes = buf.byteLength;
-      // Error bodies are not stored or logged: they could echo request details.
-      if (!res.ok) error = `HTTP ${status}`;
-      else if (bytes === 0) error = "empty body";
-      else if (bytes > feed.maxBytes) error = `size ${bytes} exceeds cap ${feed.maxBytes}`;
-      else body = buf;
+  while (attempts < FETCH_ATTEMPTS) {
+    attempts++;
+    status = 0;
+    bytes = 0;
+    contentType = "";
+    error = undefined;
+    let retryable = false;
+    try {
+      const res = await fetchFn(url, {
+        headers: { Authorization: env.SWIFTLY_API_KEY, Accept: "application/x-protobuf", "User-Agent": USER_AGENT },
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+      });
+      status = res.status;
+      contentType = res.headers.get("content-type") ?? "";
+      const declared = Number(res.headers.get("content-length"));
+      if (Number.isFinite(declared) && declared > feed.maxBytes) {
+        error = `declared size ${declared} exceeds cap ${feed.maxBytes}`;
+        await res.body?.cancel();
+      } else {
+        const buf = await res.arrayBuffer();
+        bytes = buf.byteLength;
+        // Error bodies are not stored or logged: they could echo request details.
+        if (!res.ok) {
+          error = `HTTP ${status}`;
+          retryable = status >= 500;
+        } else if (bytes === 0) error = "empty body";
+        else if (bytes > feed.maxBytes) error = `size ${bytes} exceeds cap ${feed.maxBytes}`;
+        else body = buf;
+      }
+    } catch (e) {
+      error = describeError(e, env.SWIFTLY_API_KEY);
+      retryable = true; // timeouts and network errors, including a body that stalls mid-download
     }
-  } catch (e) {
-    error = describeError(e, env.SWIFTLY_API_KEY);
+    if (body || !retryable) break;
   }
 
   const latencyMs = now() - started;
@@ -82,6 +96,7 @@ export async function collectFeed(
     latencyMs: String(latencyMs),
     bytes: String(bytes),
     contentType,
+    attempts: String(attempts),
   };
 
   const key = body ? rawKey(env.AGENCY, feed.name, scheduledMs) : errorKey(env.AGENCY, feed.name, scheduledMs);
@@ -98,10 +113,10 @@ export async function collectFeed(
     }
   } catch (e) {
     error = `${error ? `${error}; ` : ""}R2 put failed: ${describeError(e, env.SWIFTLY_API_KEY)}`;
-    return { feed: feed.name, key, ok: false, status, bytes, latencyMs, error };
+    return { feed: feed.name, key, ok: false, status, bytes, latencyMs, attempts, error };
   }
 
-  return { feed: feed.name, key, ok: body !== undefined, status, bytes, latencyMs, ...(error && { error }) };
+  return { feed: feed.name, key, ok: body !== undefined, status, bytes, latencyMs, attempts, ...(error && { error }) };
 }
 
 /** Cron times should already be on the minute; flooring guarantees one object per feed per minute. */
