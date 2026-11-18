@@ -3,8 +3,11 @@ name: Compact raw snapshots
 # Packs each finished UTC day of raw GTFS-RT snapshots in R2 into one verified archive per feed,
 # then deletes the raw objects. Safe to re-run; catches up on any missed days.
 on:
+  # GitHub runs scheduled workflows best-effort: they can start late or be skipped. The second run
+  # catches anything the first missed; when there's nothing to do it reports "nothing-pending" (~1 min).
   schedule:
-    - cron: "40 0 * * *" # 00:40 UTC, after the day's last snapshot plus the 15-minute grace period
+    - cron: "40 0 * * *" # 00:40 UTC (7:40 PM EST): after the UTC day's last snapshot + 15 min grace
+    - cron: "40 6 * * *" # 06:40 UTC (1:40 AM EST): backup
   workflow_dispatch:
     inputs:
       date:
