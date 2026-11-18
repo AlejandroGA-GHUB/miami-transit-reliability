@@ -127,3 +127,17 @@ def test_every_trip_gets_exactly_one_status(reports, canceled, coverage_cut) -> 
     assert set(r) == {"T1", "T2", "T3"}
     assert all(row["status"] in STATUSES for row in r.values())
     assert all(0.0 <= row["collector_coverage"] <= 1.0 for row in r.values())
+
+
+def test_routes_outside_the_realtime_feed_are_not_tracked_not_unobserved() -> None:
+    t = Thresholds(not_in_realtime_feed=frozenset({"2"}))  # fixture route R2 has short name "2"
+    r = classify(vp("T1", [0, 2, 4, 6]), t=t)
+    assert r["T3"]["status"] == "not_tracked"
+    assert r["T1"]["status"] == "observed"
+
+
+def test_observation_beats_the_not_tracked_list() -> None:
+    t = Thresholds(not_in_realtime_feed=frozenset({"1"}))
+    r = classify(vp("T1", [0, 2, 4, 6]), t=t)
+    assert r["T1"]["status"] == "observed"  # evidence the route is tracked after all
+    assert r["T2"]["status"] == "not_tracked"

@@ -17,3 +17,53 @@ coverage:
   min_trip_collector_coverage: 0.5
   # Days whose overall collector coverage falls below this are flagged on every metric.
   min_day_coverage: 0.9
+
+scope:
+  # Routes listed in the county's static GTFS that the Swiftly real-time feed does not carry: city-run
+  # trolleys/circulators and the airport's MIA Mover. Their trips get status "not_tracked" and are
+  # never counted as unobserved. Identified on 2026-11-17 (every judged trip had zero observations);
+  # keyed by route_short_name, which is stable across schedule versions. Re-check when schedules change.
+  not_in_realtime_feed:
+    - AVTGRN    # Aventura
+    - AVTPUR
+    - AVTYEL
+    - CGABGA    # Coral Gables
+    - DLOOP1    # Doral
+    - DLOOP2
+    - DLOOP3
+    - DLOOP4
+    - HIAFLA    # Hialeah
+    - HIAMAR
+    - HOMECR    # Homestead
+    - HOMEDT
+    - HOMELR
+    - MIAALP    # City of Miami trolley
+    - MIABIS
+    - MIABRK
+    - MIACOCO
+    - MIACOR
+    - MIAFLAG
+    - MIAHAIT
+    - MIAHAVA
+    - MIAHLT
+    - MIALIB
+    - MIAOVT
+    - MIASPG
+    - MIASTA
+    - MIAWYNW
+    - MSHEST    # Miami Shores
+    - NMBEACB   # North Miami Beach
+    - NMBEACC
+    - NMBEACD
+    - NOMBLU    # North Miami
+    - NOMGRN
+    - NOMORG
+    - NOMRED
+    - OPALCKA   # Opa-locka
+    - PALPNR    # Palmetto Bay
+    - SUNNYOR   # Sunny Isles Beach
+    - SWTWTA    # Sweetwater
+    - SWTWTB
+    - MIA       # MIA Mover (airport people mover, route_type 0)
+  # Runs flag any other route with at least this many judged trips and zero observations for review.
+  review_zero_observation_min_judged: 5

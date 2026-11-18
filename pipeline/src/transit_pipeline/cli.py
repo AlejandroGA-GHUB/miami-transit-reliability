@@ -91,6 +91,55 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_run(args: argparse.Namespace) -> int:
+    from datetime import date as date_cls
+    from pathlib import Path
+
+    from .agencies import get_agency
+    from .config import load_thresholds
+    from .run import DataNotFinal, process_service_date, utcnow, write_outputs
+    from .storage import r2_store_from_env
+
+    agency = get_agency(args.agency)
+    store = r2_store_from_env()
+    thresholds = load_thresholds(Path(args.config) if args.config else None)
+    failures = 0
+    for d in args.date:
+        try:
+            out = process_service_date(
+                store, agency, date_cls.fromisoformat(d), thresholds, utcnow(), allow_partial=args.allow_partial
+            )
+        except (DataNotFinal, LookupError) as e:
+            failures += 1
+            print(json.dumps({"service_date": d, "status": "skipped", "reason": str(e)}), flush=True)
+            continue
+        hashes = write_outputs(out, Path(args.out))
+        system = out.metrics.filter(out.metrics["route_id"] == "ALL").row(0, named=True)
+        print(
+            json.dumps(
+                {
+                    "service_date": d,
+                    "final": out.meta["final"],
+                    "schedule": out.meta["schedule"]["key"],
+                    "status_counts": out.meta["status_counts"],
+                    "system": {k: system[k] for k in ("scheduled", "judged", "unobserved_rate", "judged_share")},
+                    "modes": {
+                        r["route_id"]: {"judged": r["judged"], "unobserved_rate": r["unobserved_rate"]}
+                        for r in out.metrics.filter(out.metrics["route_id"].str.starts_with("ALL_")).iter_rows(
+                            named=True
+                        )
+                    },
+                    "unmatched_trip_ids": out.meta["unmatched_trip_ids"],
+                    "routes_needing_review": out.meta["routes_needing_review"],
+                    "outputs": hashes,
+                },
+                default=str,
+            ),
+            flush=True,
+        )
+    return 1 if failures else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="transit-pipeline")
     parser.add_argument("--env-file", help="load credentials from this .env file (values are never printed)")
@@ -103,6 +152,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="build archives and report sizes without writing")
     p.add_argument("--level", type=int, default=DEFAULT_LEVEL, help="zstd level")
     p.set_defaults(func=cmd_compact)
+
+    p = sub.add_parser("run", help="process service dates: schedule, matching, trip statuses, metrics")
+    p.add_argument("--date", action="append", required=True, help="service date YYYY-MM-DD (repeatable)")
+    p.add_argument("--out", default="out", help="output directory (default: ./out)")
+    p.add_argument("--config", help="thresholds YAML (default: pipeline/config.yaml)")
+    p.add_argument("--allow-partial", action="store_true", help="run even if the day's real-time data isn't final")
+    p.set_defaults(func=cmd_run)
 
     p = sub.add_parser("coverage", help="report captured/failed/missing collector slots per UTC day")
     p.add_argument("--date", action="append", help="UTC day YYYY-MM-DD (repeatable); default: yesterday and today")

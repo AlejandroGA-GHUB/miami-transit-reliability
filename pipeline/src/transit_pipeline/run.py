@@ -1,0 +1,156 @@
+"""Processes one service date end to end: schedule -> observations -> trip statuses -> metrics."""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import os
+import subprocess
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
+
+import polars as pl
+
+from .agencies import Agency
+from .config import Thresholds
+from .match import (
+    CapturedMinutes,
+    canceled_trip_ids,
+    classify_trips,
+    observation_window,
+    trip_observations,
+    unmatched_trip_ids,
+)
+from .metrics import daily_route_metrics, routes_needing_review
+from .realtime import decode_members, snapshot_time
+from .schedule import scheduled_trips
+from .snapshots import load_day_members
+from .storage import Store
+from .versions import FeedCache, list_versions, select_version
+
+# Data for a UTC day is final once its last snapshot is in and the collector's grace period passed.
+FINAL_AFTER = timedelta(minutes=15)
+
+
+class DataNotFinal(RuntimeError):
+    pass
+
+
+@dataclass
+class RunOutput:
+    trips: pl.DataFrame
+    metrics: pl.DataFrame
+    unmatched: pl.DataFrame
+    meta: dict
+
+
+def _utc_days(start: datetime, end: datetime) -> list[str]:
+    days, d = [], start.date()
+    while d <= end.date():
+        days.append(d.isoformat())
+        d += timedelta(days=1)
+    return days
+
+
+def pipeline_version() -> str:
+    if os.environ.get("GITHUB_SHA"):
+        return os.environ["GITHUB_SHA"]
+    try:
+        out = subprocess.run(["git", "rev-parse", "HEAD"], capture_output=True, text=True, timeout=5, check=True)
+        return out.stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+
+
+def process_service_date(
+    store: Store,
+    agency: Agency,
+    service_date: date,
+    thresholds: Thresholds,
+    now: datetime,
+    *,
+    allow_partial: bool = False,
+) -> RunOutput:
+    cache = FeedCache(store)
+    sel = select_version(list_versions(store, agency.key), cache.get, service_date, agency.timezone)
+    scheduled = scheduled_trips(sel.feed, service_date, agency.timezone)
+    window = observation_window(scheduled)
+    if window is None:
+        raise LookupError(f"no trips scheduled on {service_date}")
+    final = now >= window[1].replace(minute=0, second=0, microsecond=0) + timedelta(hours=1) + FINAL_AFTER
+    if not final and not allow_partial:
+        raise DataNotFinal(f"real-time data for {service_date} is not final until after {window[1].isoformat()}")
+
+    frames: dict[str, list[pl.DataFrame]] = {"vehicle-positions": [], "trip-updates": []}
+    inputs: dict[str, int] = {}
+    decode_failures: list[str] = []
+    captured: list[datetime] = []
+    for feed in frames:
+        for day in _utc_days(*window):
+            members = load_day_members(store, agency.key, feed, day)
+            inputs[f"{feed}/{day}"] = len(members)
+            df, failed = decode_members(feed, day, members)
+            frames[feed].append(df)
+            decode_failures += [f"{feed}/{day}/{n}" for n in failed]
+            if feed == "vehicle-positions":
+                bad = set(failed)
+                captured += [
+                    snapshot_time(day, m.name) for m in members if m.name.endswith(".pb") and m.name not in bad
+                ]
+    vp = pl.concat(frames["vehicle-positions"])
+    tu = pl.concat(frames["trip-updates"])
+
+    obs = trip_observations(vp, service_date)
+    trips = classify_trips(
+        scheduled, obs, canceled_trip_ids(tu, service_date), CapturedMinutes(captured), thresholds
+    ).with_columns(schedule_sha256=pl.lit(sel.sha256))
+    metrics = daily_route_metrics(trips)
+    unmatched = unmatched_trip_ids(obs, scheduled)
+
+    meta = {
+        "agency": agency.key,
+        "service_date": service_date.isoformat(),
+        "final": final,
+        "pipeline_version": pipeline_version(),
+        "thresholds": {k: sorted(v) if isinstance(v, frozenset) else v for k, v in thresholds.__dict__.items()},
+        "schedule": {"key": sel.version.key, "sha256": sel.sha256, "selection": sel.reason},
+        "observation_window_utc": [w.isoformat() for w in window],
+        "input_snapshots": inputs,
+        "decode_failures": decode_failures,
+        "scheduled_trips": trips.height,
+        "status_counts": dict(sorted(trips.group_by("status").len().iter_rows())),
+        "unmatched_trip_ids": unmatched.height,
+        "routes_needing_review": routes_needing_review(metrics, thresholds.review_zero_observation_min_judged),
+    }
+    return RunOutput(trips, metrics, unmatched, meta)
+
+
+def _parquet_bytes(df: pl.DataFrame) -> bytes:
+    buf = io.BytesIO()
+    df.write_parquet(buf, compression="zstd", compression_level=9, statistics=True)
+    return buf.getvalue()
+
+
+def write_outputs(out: RunOutput, out_dir: Path) -> dict[str, str]:
+    """Writes Parquet + run metadata; returns {relative path: sha256}. No wall-clock values are written,
+    so re-running a date with the same inputs and code gives byte-identical files."""
+    d = out.meta["service_date"]
+    files = {
+        f"trips/service_date={d}/part.parquet": _parquet_bytes(out.trips),
+        f"daily_metrics/service_date={d}/part.parquet": _parquet_bytes(out.metrics),
+        f"unmatched_trips/service_date={d}/part.parquet": _parquet_bytes(out.unmatched),
+    }
+    hashes = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
+    meta = {**out.meta, "outputs": hashes}
+    files[f"runs/service_date={d}.json"] = (json.dumps(meta, indent=2, sort_keys=True) + "\n").encode()
+    for rel, data in files.items():
+        path = out_dir / out.meta["agency"] / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return {**hashes, f"runs/service_date={d}.json": hashlib.sha256(files[f"runs/service_date={d}.json"]).hexdigest()}
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)

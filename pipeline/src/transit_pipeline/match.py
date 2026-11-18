@@ -5,6 +5,7 @@ Statuses (spec §5):
   canceled    explicitly CANCELED in trip updates (and not observed)
   no_data     not observed, and the collector missed too much of the trip's span to judge it
   unobserved  everything else ("didn't appear in the feed", which is not the same as "didn't run")
+  not_tracked the route isn't carried by the real-time feed at all (config scope.not_in_realtime_feed)
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import polars as pl
 from .config import Thresholds
 from .gtfs_time import format_gtfs_date
 
-STATUSES = ("observed", "canceled", "no_data", "unobserved")
+STATUSES = ("observed", "canceled", "no_data", "unobserved", "not_tracked")
 EARTH_RADIUS_M = 6_371_000.0
 
 
@@ -104,7 +105,16 @@ def classify_trips(
 ) -> pl.DataFrame:
     df = (
         scheduled.select(
-            "service_date", "trip_id", "route_id", "direction_id", "service_id", "start_utc", "end_utc", "stop_count"
+            "service_date",
+            "trip_id",
+            "route_id",
+            "route_short_name",
+            "route_type",
+            "direction_id",
+            "service_id",
+            "start_utc",
+            "end_utc",
+            "stop_count",
         )
         .join(observations, on="trip_id", how="left")
         .join(canceled, on="trip_id", how="left")
@@ -121,8 +131,11 @@ def classify_trips(
         pl.col("straight_line_m").fill_null(0) >= t.min_straight_line_m
     )
     observed = (pl.col("n_reports") >= t.min_reports) & progressed
+    not_tracked = pl.col("route_short_name").is_in(sorted(t.not_in_realtime_feed))
     return df.with_columns(
-        status=pl.when(observed)
+        status=pl.when(not_tracked & ~observed)
+        .then(pl.lit("not_tracked"))
+        .when(observed)
         .then(pl.lit("observed"))
         .when(pl.col("canceled_in_feed"))
         .then(pl.lit("canceled"))

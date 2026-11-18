@@ -109,6 +109,7 @@ def scheduled_trips(feed: GtfsFeed, service_date: date, tz: ZoneInfo) -> pl.Data
     origin = service_day_origin(service_date, tz)
     return (
         feed.trips.filter(pl.col("service_id").is_in(services))
+        .join(feed.routes.select("route_id", "route_short_name", "route_type"), on="route_id", how="left")
         .join(feed.trip_times, on="trip_id", how="left")
         .with_columns(
             service_date=pl.lit(service_date),

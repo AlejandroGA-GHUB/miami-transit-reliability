@@ -28,3 +28,6 @@ data/
 Thumbs.db
 .vscode/
 .idea/
+
+# Pipeline outputs (published to R2, never committed)
+pipeline/out/
