@@ -458,7 +458,9 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-17 | R2 API token (Object Read & Write, scoped to this bucket) created for the compaction/pipeline jobs. Local `.env` keys: `SWIFTLY_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`. |
 | 2026-11-17 | Repo created: `github.com/AlejandroGA-GHUB/miami-transit-reliability`, with R2 secrets set for Actions. Made **private while in development** (2,000 Actions min/month; expected use 200–400). Plan to make it public at launch. |
 | 2026-11-17 | Worker CPU time measured in production: **2 ms** per run with both feeds (limit 10 ms). |
-| | Measured 24h feed sizes / compression ratio: _pending_ |
+| 2026-11-17 | First compaction (Nov 17, 3:39–7 PM ET; started by hand because GitHub's scheduled run was 20+ min late): **TU 16.4×, VP 8.0×** (34.8→2.1 MB, 10.4→1.3 MB). A full day projects to about 24 MB of archive vs 322 MB raw. Added a backup cron at 06:40 UTC. Coverage Nov 17: VP 200/201 (one missed trigger, 3:58 PM ET), TU 40/40. |
+| 2026-11-17 | **Static GTFS trap confirmed (§10.3):** the county's `current` zip (Last-Modified Nov 17) is a *future* version with service from 2026-11-23 to 2027-04-25. Only 231 of 1,679 live trip_ids seen on Nov 17 exist in it. The version in effect Nov 17–22 must come from the Mobility Database archive (mdb-331). Saved the new version as `gtfs/miami/fetched/2026-11-18T010859Z.zip` (sha256 dde82194…). Q5: route_types 0/2/3 (Metromover, Metrorail, bus) are all in the same feeds. |
+| | Measured 24h feed sizes: _pending_ |
 
 ---
 
