@@ -329,6 +329,13 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 - Sudden metric jumps (e.g. a route's unobserved rate changing by more than X points day over day) are flagged for review, not hidden.
 
 ### 12.3 Ground truth (the strongest resume material)
+
+> **Decision 2026-11-17: no field observations.** The owner won't collect in-person ride or stop logs. Accuracy is validated from data instead:
+> 1. Inferred arrivals vs vehicle-reported `STOPPED_AT` events (stop_id + timestamp) at scale.
+> 2. Leave-one-out: hold out real position reports, interpolate, and measure the error.
+> 3. Agreement with Swiftly trip-update times, plus the synthetic golden-day fixtures in CI.
+>
+> These come from the same vehicle GPS, so they're **not independent ground truth**, and every claim must say so (e.g. "within ±X s (p90) of N vehicle-reported stop events"). The original field protocol below is kept for reference only.
 - **Protocol** (`/groundtruth/protocol.md`): the user rides or watches buses at chosen stops and logs the real arrival times (route, direction, stop_id, vehicle number if visible, time to the second from the phone clock) into a CSV.
 - **Target:** at least 120 observations across at least 5 routes, peak and off-peak, including at least 2 frequent routes. Also note any scheduled trip that clearly never came (ghost ground truth).
 - **Output** (`docs/accuracy-report.md`): the distribution of interpolation error (median, p90, max), the ghost classification confusion matrix where ground truth exists, and the known failure modes.
@@ -462,6 +469,7 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-17 | **Static GTFS trap confirmed (§10.3):** the county's `current` zip (Last-Modified Nov 17) is a *future* version with service from 2026-11-23 to 2027-04-25. Only 231 of 1,679 live trip_ids seen on Nov 17 exist in it. The version in effect Nov 17–22 must come from the Mobility Database archive (mdb-331). Saved the new version as `gtfs/miami/fetched/2026-11-18T010859Z.zip` (sha256 dde82194…). Q5: route_types 0/2/3 (Metromover, Metrorail, bus) are all in the same feeds. |
 | 2026-11-17 | **Previous GTFS backfilled** from the Mobility Database (dataset `mdb-331-202608010003`, downloaded manually without an API token) as `gtfs/miami/fetched/2026-08-01T000300Z.zip` (sha256 78546018…). All 1,679 live trip_ids and 74 route_ids from Nov 17 match (100%). Scheduled: Tue 11/17 9,959 trips, Sat 11/21 7,968, Sun 11/22 6,358. Its services overlap the new version on Nov 23+, so version selection must let the newer version take over from its start date. From now on the project archives every version itself, so the Mobility Database is only needed for this backfill. |
 | 2026-11-17 | **Real-time scope finding:** the county GTFS includes 40 city-run trolley/circulator routes (Doral, City of Miami, Hialeah, Coral Gables, etc.) and the MIA Mover, none of which appear in the Swiftly feed. Every one of their trips was unobserved. They're configured as `not_tracked` (`pipeline/config.yaml` scope, keyed by route_short_name) so they're never counted as ghosts, and runs flag any other tracked route with zero observations. On the partial Nov 17 sample (3:39–7 PM ET, sanity check only, not a result): bus unobserved 8.8% of 2,020 judged trips, Metrorail 9.8% of 112, Metromover 45% of 494 (tracking looks partial; inner loop worst). Metromover is reported separately from buses. Spec §2's "Coral Gables Trolley in the feed" is not supported by the data. |
+| 2026-11-17 | **No field ground truth** (owner's decision). Accuracy is validated against vehicle-reported stop events, leave-one-out interpolation and trip-update agreement (§12.3). Resume and README wording must not imply independent field verification. Phase 3's "[USER] collects ride observations" and Phase 6's "120+ observations" are replaced by these automated checks. |
 | | Measured 24h feed sizes: _pending_ |
 
 ---
