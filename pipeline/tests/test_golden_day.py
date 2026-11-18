@@ -1,5 +1,6 @@
 """Golden day: a full hand-built service day with known answers, run through the real pipeline."""
 
+import math
 from datetime import UTC, date, datetime, timedelta
 
 import polars as pl
@@ -14,32 +15,71 @@ from transit_pipeline.storage import MemoryStore, StoredObject
 D = date(2026, 11, 17)  # Tuesday
 NOW = datetime(2026, 11, 19, 12, tzinfo=UTC)
 
-# Fixture plus: T5 (R1, 08:00-08:20 EST) inside a collector gap, T6 on route "TROLLEY" (not in the RT feed).
+# Fixture plus: T5 (R1, 08:00-08:20 EST) inside a collector gap, T6 on route "TROLLEY" (not in the RT feed),
+# T7 (R1) running 8 minutes late, and R3: a frequent route (every 10 min, 09:00-09:50 EST) where T10 runs
+# 8 minutes late and bunches with T11, and T13 is a ghost whose missing bus leaves a gap before T14 (1 min late).
+# Every bus trip runs stop A -> B (untimed) -> C, 30 minutes north along shape S1 at constant speed.
+R3_TRIPS = {"T10": (9, 0), "T11": (9, 10), "T12": (9, 20), "T13": (9, 30), "T14": (9, 40), "T15": (9, 50)}
+
+
+def _bus_stop_times(trip: str, hh: int, mm: int) -> str:
+    end_h, end_m = hh + (mm + 30) // 60, (mm + 30) % 60
+    return (
+        f"{trip},{hh:02d}:{mm:02d}:00,{hh:02d}:{mm:02d}:00,A,1,1\n"
+        f"{trip},,,B,2,0\n"
+        f"{trip},{end_h:02d}:{end_m:02d}:00,{end_h:02d}:{end_m:02d}:00,C,3,1\n"
+    )
+
+
 GOLDEN_FILES = {
     **FILES,
-    "routes.txt": FILES["routes.txt"] + "R9,TROLLEY,City trolley,3\n",
-    "trips.txt": FILES["trips.txt"] + "R1,WK,T5,0,S1\nR9,WK,T6,0,S9\n",
+    "routes.txt": FILES["routes.txt"] + "R9,TROLLEY,City trolley,3\nR3,3,Three,3\n",
+    "trips.txt": FILES["trips.txt"]
+    + "R1,WK,T5,0,S1\nR9,WK,T6,0,S9\nR1,WK,T7,0,S1\n"
+    + "".join(f"R3,WK,{t},0,S1\n" for t in R3_TRIPS),
     "stop_times.txt": FILES["stop_times.txt"]
     + "T5,08:00:00,08:00:00,A,1,1\nT5,08:20:00,08:20:00,C,2,1\n"
-    + "T6,09:00:00,09:00:00,X,1,1\nT6,09:30:00,09:30:00,Y,2,1\n",
+    + "T6,09:00:00,09:00:00,X,1,1\nT6,09:30:00,09:30:00,Y,2,1\n"
+    + _bus_stop_times("T7", 7, 0)
+    + "".join(_bus_stop_times(t, hh, mm) for t, (hh, mm) in R3_TRIPS.items()),
+    "stops.txt": "stop_id,stop_name,stop_lat,stop_lon\nA,A,25.700,-80.30\nB,B,25.715,-80.30\nC,C,25.730,-80.30\n",
+    "shapes.txt": "shape_id,shape_pt_lat,shape_pt_lon,shape_pt_sequence\n"
+    + "S1,25.700,-80.30,1\nS1,25.715,-80.30,2\nS1,25.730,-80.30,3\n",
 }
 GAP = (datetime(2026, 11, 17, 12, 55, tzinfo=UTC), datetime(2026, 11, 17, 13, 25, tzinfo=UTC))  # 7:55-8:25 AM EST
+
+# Actual starts (UTC) of the buses the feed reports. EST = UTC-5.
+RUNS = {
+    "T1": ("BUS1", datetime(2026, 11, 17, 11, 0, tzinfo=UTC)),  # on time
+    "T7": ("BUS2", datetime(2026, 11, 17, 12, 8, tzinfo=UTC)),  # 8 min late
+    "T10": ("BUS3", datetime(2026, 11, 17, 14, 8, tzinfo=UTC)),  # 8 min late: bunches with T11
+    "T11": ("BUS4", datetime(2026, 11, 17, 14, 10, tzinfo=UTC)),
+    "T12": ("BUS5", datetime(2026, 11, 17, 14, 20, tzinfo=UTC)),
+    "T14": ("BUS6", datetime(2026, 11, 17, 14, 41, tzinfo=UTC)),  # 1 min late, after the ghost T13
+    "T15": ("BUS7", datetime(2026, 11, 17, 14, 50, tzinfo=UTC)),
+}
+M_PER_MIN = 6_371_000 * math.pi / 180 * 0.001  # 0.001 degrees of latitude per minute
+STOP_RADIUS_S = 25 / M_PER_MIN * 60  # 13.49 s to cover the 25 m stop radius
 
 
 def vp_snapshot(t: datetime, i: int) -> bytes:
     m = rt.FeedMessage()
     m.header.gtfs_realtime_version, m.header.timestamp = "2.0", int(t.timestamp())
 
-    def vehicle(vid: str, trip_id: str, k: int) -> None:
+    def vehicle(vid: str, trip_id: str, k: int, lat: float) -> None:
         v = m.entity.add(id=vid).vehicle
         v.vehicle.id, v.trip.trip_id, v.trip.start_date = vid, trip_id, "20261117"
-        v.position.latitude, v.position.longitude = 25.70 + 0.001 * k, -80.30
-        v.current_stop_sequence, v.timestamp = 1 + k // 10, int(t.timestamp())
+        v.position.latitude, v.position.longitude = lat, -80.30
+        v.current_stop_sequence, v.timestamp = 1 + (k >= 15) + (k >= 30), int(t.timestamp())
+        if k in (15, 30):  # at stops B and C
+            v.current_status = rt.VehiclePosition.STOPPED_AT
 
-    if datetime(2026, 11, 17, 11, 0, tzinfo=UTC) <= t <= datetime(2026, 11, 17, 11, 30, tzinfo=UTC):
-        vehicle("BUS1", "T1", i)  # T1 runs 6:00-6:30 AM EST
+    for trip_id, (vid, start) in RUNS.items():
+        k = int((t - start).total_seconds() // 60)
+        if 0 <= k <= 30:
+            vehicle(vid, trip_id, k, 25.70 + 0.001 * k)
     if datetime(2026, 11, 17, 14, 0, tzinfo=UTC) <= t <= datetime(2026, 11, 17, 14, 5, tzinfo=UTC):
-        vehicle("BUS9", "X99", i)  # a trip_id the schedule doesn't have
+        vehicle("BUS9", "X99", i, 25.8)  # a trip_id the schedule doesn't have
     idle = m.entity.add(id="IDLE").vehicle  # an out-of-service bus with no trip
     idle.vehicle.id, idle.position.latitude, idle.position.longitude = "IDLE", 25.8, -80.2
     return m.SerializeToString()
@@ -86,14 +126,21 @@ def test_golden_day_statuses_and_metrics() -> None:
         "T3": "unobserved",  # the ghost: collector was capturing, no vehicle ever reported it
         "T5": "no_data",  # scheduled entirely inside the collector gap
         "T6": "not_tracked",  # route not carried by the real-time feed
+        "T7": "observed",
+        "T10": "observed",
+        "T11": "observed",
+        "T12": "observed",
+        "T13": "unobserved",  # the frequent route's ghost
+        "T14": "observed",
+        "T15": "observed",
     }  # T4 is weekend-only: not scheduled on a Tuesday
     t1 = out.trips.filter(pl.col("trip_id") == "T1").row(0, named=True)
     assert t1["n_reports"] == 31 and t1["collector_coverage"] == 1.0
     assert out.trips.filter(pl.col("trip_id") == "T5")["collector_coverage"][0] == 0.0
 
     m = {r["route_id"]: r for r in out.metrics.iter_rows(named=True)}
-    assert (m["ALL"]["scheduled"], m["ALL"]["judged"], m["ALL"]["unobserved"]) == (4, 3, 1)
-    assert m["ALL"]["unobserved_rate"] == 1 / 3 and m["ALL"]["canceled_rate"] == 1 / 3
+    assert (m["ALL"]["scheduled"], m["ALL"]["judged"], m["ALL"]["unobserved"]) == (11, 10, 2)
+    assert m["ALL"]["unobserved_rate"] == 2 / 10 and m["ALL"]["canceled_rate"] == 1 / 10
     assert m["R9"]["not_tracked"] == 1 and m["R9"]["unobserved_rate"] is None
 
     assert out.unmatched["trip_id"].to_list() == ["X99"]
@@ -102,10 +149,51 @@ def test_golden_day_statuses_and_metrics() -> None:
         "canceled": 1,
         "no_data": 1,
         "not_tracked": 1,
-        "observed": 1,
-        "unobserved": 1,
+        "observed": 7,
+        "unobserved": 2,
     }
     assert out.meta["decode_failures"] == [] and out.meta["final"] is True
+
+
+def test_golden_day_arrivals_and_on_time() -> None:
+    out = run(golden_store())
+    a = {(r["trip_id"], r["stop_id"]): r for r in out.arrivals.iter_rows(named=True)}
+    # Constant speed, so interpolation is exact: departs A 13.5 s after the actual start (leaving the 25 m
+    # stop radius), reaches C's radius 13.5 s before the 30-minute mark. B is untimed, so it isn't judged.
+    assert a[("T1", "A")]["delay_s"] == round(STOP_RADIUS_S, 1)
+    assert a[("T1", "C")]["delay_s"] == round(-STOP_RADIUS_S, 1)
+    assert a[("T7", "A")]["delay_s"] == round(480 + STOP_RADIUS_S, 1)
+    assert a[("T1", "B")]["otp_class"] is None and a[("T1", "B")]["estimated_utc"] is not None
+    late = sorted({t for (t, _), r in a.items() if r["otp_class"] == "late"})
+    assert late == ["T10", "T7"]
+    assert not any(r["uncertain"] for r in a.values())
+
+    m = {r["route_id"]: r for r in out.metrics.iter_rows(named=True)}
+    assert (m["ALL"]["timepoint_arrivals"], m["ALL"]["on_time"], m["ALL"]["late"], m["ALL"]["early"]) == (14, 10, 4, 0)
+    assert m["R1"]["on_time_rate"] == 2 / 4
+
+
+def test_golden_day_headways_on_the_frequent_route() -> None:
+    headways = run(golden_store()).headways
+    assert headways.height == 1  # R1 runs hourly: not frequent
+    hw = headways.row(0, named=True)
+    assert (hw["route_id"], hw["scheduled_headway_median_s"]) == ("R3", 600)
+    # At A and at C the observed headways are 120 (T10-T11, bunched), 600, 1260 (T12-T14 across the ghost:
+    # a gap, > 2 x 600) and 540 seconds.
+    assert (hw["headways"], hw["bunched"], hw["gaps"]) == (8, 2, 2)
+    # Average wait sum(h^2)/(2 sum(h)) = 2,253,600 / 5,040 = 447.14 s vs 300 s scheduled.
+    assert abs(hw["excess_wait_s"] - (2_253_600 / 5_040 - 300)) < 1e-6
+
+
+def test_golden_day_accuracy_checks() -> None:
+    acc = run(golden_store()).meta["accuracy"]
+    assert "not independent" in acc["source"]
+    loo = acc["leave_one_out"]
+    # Constant speed: hiding a report loses nothing, up to GTFS-RT's float32 coordinates.
+    assert loo["n"] > 0 and loo["max_abs_s"] <= 0.5
+    # The hidden STOPPED_AT report at B is at the stop; the estimate is the moment the bus entered its radius.
+    stops = acc["stopped_at_events"]
+    assert stops["n"] == 7 and stops["median_signed_s"] == round(-STOP_RADIUS_S, 1)
 
 
 def test_golden_day_is_byte_identical_across_runs(tmp_path) -> None:

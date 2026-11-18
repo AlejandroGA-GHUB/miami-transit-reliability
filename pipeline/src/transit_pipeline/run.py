@@ -13,8 +13,11 @@ from pathlib import Path
 
 import polars as pl
 
+from .accuracy import accuracy_summary
 from .agencies import Agency
+from .arrivals import infer_arrivals
 from .config import Thresholds
+from .gtfs_time import service_day_origin
 from .match import (
     CapturedMinutes,
     canceled_trip_ids,
@@ -24,6 +27,7 @@ from .match import (
     unmatched_trip_ids,
 )
 from .metrics import daily_route_metrics, routes_needing_review
+from .performance import classify_arrivals, headway_metrics, on_time_metrics
 from .realtime import decode_members, snapshot_time
 from .schedule import scheduled_trips
 from .snapshots import load_day_members
@@ -43,6 +47,8 @@ class RunOutput:
     trips: pl.DataFrame
     metrics: pl.DataFrame
     unmatched: pl.DataFrame
+    arrivals: pl.DataFrame
+    headways: pl.DataFrame
     meta: dict
 
 
@@ -103,11 +109,22 @@ def process_service_date(
     tu = pl.concat(frames["trip-updates"])
 
     obs = trip_observations(vp, service_date)
-    trips = classify_trips(
-        scheduled, obs, canceled_trip_ids(tu, service_date), CapturedMinutes(captured), thresholds
-    ).with_columns(schedule_sha256=pl.lit(sel.sha256))
-    metrics = daily_route_metrics(trips)
+    minutes = CapturedMinutes(captured)
+    trips = classify_trips(scheduled, obs, canceled_trip_ids(tu, service_date), minutes, thresholds).with_columns(
+        schedule_sha256=pl.lit(sel.sha256)
+    )
     unmatched = unmatched_trip_ids(obs, scheduled)
+
+    origin = service_day_origin(service_date, agency.timezone)
+    raw_arrivals, tracks, arrival_stats = infer_arrivals(sel.feed, trips, vp, service_date, thresholds)
+    classified = classify_arrivals(raw_arrivals, trips, origin, thresholds)
+    metrics = daily_route_metrics(trips).join(on_time_metrics(classified), on="route_id", how="left")
+    headways = headway_metrics(sel.feed, trips, classified, minutes, origin, thresholds)
+    arrivals = classified.select(
+        "trip_id", "route_id", "direction_id", "stop_sequence", "stop_id", "timepoint",
+        pl.col("stop_dist_m").round(1), "scheduled_utc", "estimated_utc", pl.col("delay_s").round(1),
+        "bracket_gap_s", "uncertain", "otp_class",
+    ).sort("trip_id", "stop_sequence")  # fmt: skip
 
     meta = {
         "agency": agency.key,
@@ -123,8 +140,17 @@ def process_service_date(
         "status_counts": dict(sorted(trips.group_by("status").len().iter_rows())),
         "unmatched_trip_ids": unmatched.height,
         "routes_needing_review": routes_needing_review(metrics, thresholds.review_zero_observation_min_judged),
+        "arrivals": {
+            **dict(sorted(arrival_stats.items())),
+            "stop_estimates": arrivals.height,
+            "estimated": int(arrivals["estimated_utc"].is_not_null().sum()),
+            "uncertain": int(arrivals["uncertain"].fill_null(False).sum()),
+            "timepoints_judged": int(arrivals["otp_class"].is_not_null().sum()),
+        },
+        "frequent_route_directions": headways.height,
+        "accuracy": accuracy_summary(tracks, thresholds),
     }
-    return RunOutput(trips, metrics, unmatched, meta)
+    return RunOutput(trips, metrics, unmatched, arrivals, headways, meta)
 
 
 def _parquet_bytes(df: pl.DataFrame) -> bytes:
@@ -141,6 +167,8 @@ def write_outputs(out: RunOutput, out_dir: Path) -> dict[str, str]:
         f"trips/service_date={d}/part.parquet": _parquet_bytes(out.trips),
         f"daily_metrics/service_date={d}/part.parquet": _parquet_bytes(out.metrics),
         f"unmatched_trips/service_date={d}/part.parquet": _parquet_bytes(out.unmatched),
+        f"arrivals/service_date={d}/part.parquet": _parquet_bytes(out.arrivals),
+        f"headways/service_date={d}/part.parquet": _parquet_bytes(out.headways),
     }
     hashes = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
     meta = {**out.meta, "outputs": hashes}

@@ -1,0 +1,78 @@
+"""Data-derived accuracy checks for inferred arrivals (spec §12.3).
+
+These use the same vehicle GPS the estimates come from, so they are NOT independent ground truth. They
+measure the interpolation error, not GPS error or a mislabeled trip, and every published figure says so.
+
+1. Leave-one-out: hide each interior report of a track, interpolate its time from its neighbours at its
+   distance along the shape, and compare with the real report time. The neighbours are ~2 minutes apart,
+   twice the normal spacing, so this overstates the error of estimates made from all reports.
+2. Stop events: for each report the feed marks STOPPED_AT a stop, hide it, estimate the arrival at that
+   stop from the rest of the track, and compare. The vehicle was at the stop at the report time, which is
+   at or after its true arrival, so a negative error of up to the dwell time is expected.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from .arrivals import Track, TripTrack, crossing_times, stop_targets
+from .config import Thresholds
+
+SOURCE_NOTE = "Measured against the vehicles' own GPS reports, not independent field observations."
+MIN_MOVE_M = 50.0  # leave-one-out skips points where the vehicle barely moved (dwells): no time is defined
+
+
+def leave_one_out(tracks: list[TripTrack]) -> tuple[np.ndarray, np.ndarray]:
+    errors, brackets = [], []
+    for tt in tracks:
+        t, a = tt.track.t, tt.track.a
+        if len(t) < 3:
+            continue
+        a0, a1, ak = a[:-2], a[2:], a[1:-1]
+        t0, t1, tk = t[:-2], t[2:], t[1:-1]
+        ok = (a1 - a0 >= MIN_MOVE_M) & (ak > a0) & (ak < a1)
+        pred = t0[ok] + (ak[ok] - a0[ok]) / (a1[ok] - a0[ok]) * (t1[ok] - t0[ok])
+        errors.append(pred - tk[ok])
+        brackets.append(t1[ok] - t0[ok])
+    if not errors:
+        return np.array([]), np.array([])
+    return np.concatenate(errors), np.concatenate(brackets)
+
+
+def stop_event_errors(tracks: list[TripTrack], th: Thresholds) -> tuple[np.ndarray, np.ndarray]:
+    errors, brackets = [], []
+    for tt in tracks:
+        if not tt.stopped_at:
+            continue
+        targets = stop_targets(tt.stop_dist, th.stop_radius_m)
+        for ts, idx in tt.stopped_at:
+            if idx == 0:  # first stop is a departure estimate; a STOPPED_AT report there is the layover
+                continue
+            keep = tt.track.t != ts
+            est, gap = crossing_times(Track(tt.track.t[keep], tt.track.a[keep]), targets[idx : idx + 1])
+            if not np.isnan(est[0]) and gap[0] <= th.max_interp_gap_s:
+                errors.append(est[0] - ts)
+                brackets.append(gap[0])
+    return np.array(errors), np.array(brackets)
+
+
+def _summary(errors: np.ndarray, brackets: np.ndarray) -> dict:
+    if errors.size == 0:
+        return {"n": 0}
+    abs_e = np.abs(errors)
+    return {
+        "n": int(errors.size),
+        "median_abs_s": round(float(np.median(abs_e)), 1),
+        "p90_abs_s": round(float(np.quantile(abs_e, 0.9, method="nearest")), 1),
+        "max_abs_s": round(float(abs_e.max()), 1),
+        "median_signed_s": round(float(np.median(errors)), 1),
+        "median_bracket_s": round(float(np.median(brackets)), 1),
+    }
+
+
+def accuracy_summary(tracks: list[TripTrack], th: Thresholds) -> dict:
+    return {
+        "source": SOURCE_NOTE,
+        "leave_one_out": _summary(*leave_one_out(tracks)),
+        "stopped_at_events": _summary(*stop_event_errors(tracks, th)),
+    }
