@@ -38,6 +38,11 @@ def test_scheduled_trips_for_a_weekday() -> None:
     assert t2["end_utc"] == datetime(2026, 11, 18, 6, 10, tzinfo=UTC)
 
 
+def test_empty_optional_tables_are_tolerated() -> None:
+    feed = load_feed(gtfs_zip({**FILES, "calendar_dates.txt": ""}))
+    assert active_service_ids(feed, date(2026, 11, 26)) == {"WK"}
+
+
 def test_missing_optional_tables_are_tolerated() -> None:
     files = {k: v for k, v in FILES.items() if k != "calendar_dates.txt"}
     feed = load_feed(gtfs_zip(files))

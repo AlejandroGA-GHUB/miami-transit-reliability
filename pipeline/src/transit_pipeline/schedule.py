@@ -38,9 +38,13 @@ class GtfsFeed:
 
 def _read(z: zipfile.ZipFile, name: str, columns: tuple[str, ...]) -> pl.DataFrame:
     """Reads a GTFS table as strings, keeping only known columns (missing optional ones become null)."""
+    empty = pl.DataFrame(schema={c: pl.String for c in columns})
     if name not in z.namelist():
-        return pl.DataFrame({c: [] for c in columns}, schema={c: pl.String for c in columns})
-    df = pl.read_csv(z.read(name), infer_schema=False, encoding="utf8-lossy")
+        return empty
+    raw = z.read(name)
+    if not raw.strip():  # some feeds ship empty optional files
+        return empty
+    df = pl.read_csv(raw, infer_schema=False, encoding="utf8-lossy")
     df = df.rename({c: c.strip().lstrip("﻿") for c in df.columns})
     return df.select([pl.col(c) if c in df.columns else pl.lit(None, pl.String).alias(c) for c in columns])
 
