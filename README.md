@@ -39,6 +39,8 @@ Compact finished days of raw snapshots in R2 (needs the `R2_*` variables in `.en
 cd pipeline
 transit-pipeline --env-file ../.env compact --dry-run   # report sizes only
 transit-pipeline --env-file ../.env compact             # archive + verify + delete raw
+transit-pipeline --env-file ../.env coverage            # captured/failed/missing snapshots per day
+transit-pipeline --env-file ../.env archive-static      # store the static GTFS if it changed
 ```
 
 Check the live feeds (needs `SWIFTLY_API_KEY` in `.env`; makes 2 API requests):

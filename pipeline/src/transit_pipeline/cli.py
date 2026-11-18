@@ -5,7 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from .archive import DEFAULT_LEVEL
 from .compact import FEEDS, compact_day, pending_days
@@ -52,6 +52,45 @@ def cmd_archive_static(args: argparse.Namespace) -> int:
     return 1 if result["outcome"] == "error" else 0
 
 
+def _et(agency, day: str, hhmmss: str) -> str:
+    utc = datetime.strptime(f"{day}{hhmmss}", "%Y-%m-%d%H%M%S").replace(tzinfo=UTC)
+    return utc.astimezone(agency.timezone).strftime("%I:%M %p").lstrip("0")
+
+
+def cmd_coverage(args: argparse.Namespace) -> int:
+    from .agencies import get_agency
+    from .coverage import day_coverage
+    from .storage import r2_store_from_env
+
+    agency = get_agency(args.agency)
+    store = r2_store_from_env()
+    now = datetime.now(UTC)
+    days = args.date or [(now - timedelta(days=1)).strftime("%Y-%m-%d"), now.strftime("%Y-%m-%d")]
+    worst = 1.0
+    for day in days:
+        for feed in agency.feeds:
+            c = day_coverage(store, agency, feed.name, feed.every_minutes, day, now)
+            if args.json:
+                print(json.dumps(c.to_dict()), flush=True)
+                continue
+            pct = f"{100 * c.coverage:6.2f}%" if c.coverage is not None else "   n/a "
+            avg = f"{c.bytes_avg / 1e3:.0f} KB" if c.bytes_avg else "-"
+            print(
+                f"{day} UTC  {feed.name:18} {c.captured:4}/{c.expected:<4} {pct}  failed {c.failed:<3}"
+                f" missing {len(c.missing_slots):<3} avg {avg:>7}  [{c.source}]"
+            )
+            for label, slots in (("missing", c.missing_slots), ("failed", c.failed_slots)):
+                if slots:
+                    shown = ", ".join(_et(agency, day, s) for s in slots[:20])
+                    more = f" (+{len(slots) - 20} more)" if len(slots) > 20 else ""
+                    print(f"    {label} ({agency.timezone.key}): {shown}{more}")
+            if c.coverage is not None:
+                worst = min(worst, c.coverage)
+    if args.min_coverage is not None and worst < args.min_coverage:
+        return 2
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="transit-pipeline")
     parser.add_argument("--env-file", help="load credentials from this .env file (values are never printed)")
@@ -64,6 +103,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--dry-run", action="store_true", help="build archives and report sizes without writing")
     p.add_argument("--level", type=int, default=DEFAULT_LEVEL, help="zstd level")
     p.set_defaults(func=cmd_compact)
+
+    p = sub.add_parser("coverage", help="report captured/failed/missing collector slots per UTC day")
+    p.add_argument("--date", action="append", help="UTC day YYYY-MM-DD (repeatable); default: yesterday and today")
+    p.add_argument("--json", action="store_true", help="one JSON object per feed and day")
+    p.add_argument("--min-coverage", type=float, help="exit with status 2 if any feed/day is below this fraction")
+    p.set_defaults(func=cmd_coverage)
 
     p = sub.add_parser("archive-static", help="store the static GTFS zip in R2 if it changed")
     p.add_argument("--url", default=DEFAULT_STATIC_URL)
