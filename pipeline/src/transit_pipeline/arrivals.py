@@ -1,0 +1,273 @@
+"""Inferred stop arrival times from position reports (spec §11).
+
+For each observed trip: project its vehicle's reports onto the trip's shape, clean the track so it only
+moves forward, then interpolate when the vehicle crossed each stop. An estimate whose bracketing reports
+are more than `max_interp_gap_s` apart is kept but marked uncertain, and left out of on-time statistics.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import date
+
+import numpy as np
+import polars as pl
+
+from .config import Thresholds
+from .geometry import ShapeLine, stop_distances
+from .gtfs_time import format_gtfs_date
+from .schedule import GtfsFeed
+
+DROP_REASONS = ("off_shape", "backward", "jump", "same_time")
+
+ARRIVAL_SCHEMA = {
+    "trip_id": pl.String,
+    "stop_sequence": pl.Int32,
+    "stop_id": pl.String,
+    "timepoint": pl.Boolean,
+    "stop_dist_m": pl.Float64,
+    "scheduled_s": pl.Int32,  # seconds from the service-day origin: departure at the first stop, arrival after
+    "estimated_utc": pl.Datetime("us", "UTC"),
+    "bracket_gap_s": pl.Float64,
+    "uncertain": pl.Boolean,
+}
+
+
+@dataclass
+class Track:
+    """A cleaned track: report times (epoch s, increasing) and meters along the shape (non-decreasing)."""
+
+    t: np.ndarray
+    a: np.ndarray
+    drops: Counter = field(default_factory=Counter)
+
+
+@dataclass
+class TripTrack:
+    trip_id: str
+    vehicle_id: str
+    track: Track
+    stop_dist: np.ndarray  # meters along the shape, per stop in sequence order
+    stop_seq: np.ndarray
+    stopped_at: list[tuple[int, int]]  # (report time, stop index) for STOPPED_AT reports kept in the track
+
+
+def choose_along(
+    line: ShapeLine,
+    lat: np.ndarray,
+    lon: np.ndarray,
+    hint_lo: np.ndarray,
+    hint_hi: np.ndarray,
+    off_shape_m: float,
+) -> np.ndarray:
+    """Distance along the shape for each report; NaN when it is farther than `off_shape_m` from the shape.
+
+    Where the shape passes near a point more than once (loops, out-and-back), the vehicle's reported stop
+    picks the pass: the candidate closest to [hint_lo, hint_hi], the stretch between its previous and next
+    stop. Without a hint, the pass nearest the previous report wins, then the nearest to the shape.
+    """
+    along, off = line.project(lat, lon)
+    out = np.full(len(lat), np.nan)
+    prev = np.nan
+    for i in range(len(lat)):
+        near = np.flatnonzero(off[i] <= off_shape_m)
+        if not near.size:
+            continue
+        # A pass is a run of consecutive nearby segments; its candidate is the segment closest to the report.
+        # (A segment's clamped endpoint is "near" too, but never closer than the segment the report is on.)
+        runs = np.split(near, np.flatnonzero(np.diff(near) > 1) + 1)
+        best_seg = np.array([r[np.argmin(off[i][r])] for r in runs])
+        cand, cand_off = along[i][best_seg], off[i][best_seg]
+        if not np.isnan(hint_lo[i]):
+            score = np.maximum.reduce([hint_lo[i] - cand, np.zeros_like(cand), cand - hint_hi[i]])
+        elif not np.isnan(prev):
+            score = np.abs(cand - prev)
+        else:
+            score = np.zeros_like(cand)
+        best = np.lexsort((cand_off, score))[0]
+        prev = out[i] = cand[best]
+    return out
+
+
+def clean_track(t: np.ndarray, a: np.ndarray, back_jitter_m: float, max_speed_mps: float) -> Track:
+    """Keeps reports in time order that move forward at a plausible speed; small backward jitter is flattened."""
+    drops: Counter = Counter()
+    kt: list[float] = []
+    ka: list[float] = []
+    for ti, ai in zip(t.tolist(), a.tolist(), strict=True):
+        if np.isnan(ai):
+            drops["off_shape"] += 1
+            continue
+        if kt:
+            if ti <= kt[-1]:
+                drops["same_time"] += 1
+                continue
+            if ai < ka[-1] - back_jitter_m:
+                drops["backward"] += 1
+                continue
+            if (ai - ka[-1]) / (ti - kt[-1]) > max_speed_mps:
+                drops["jump"] += 1
+                continue
+            ai = max(ai, ka[-1])
+        kt.append(ti)
+        ka.append(ai)
+    return Track(np.array(kt, dtype=float), np.array(ka, dtype=float), drops)
+
+
+def crossing_times(track: Track, targets: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """When the track first reached each target distance, by linear interpolation between the bracketing
+    reports, and the time between those reports. NaN where the track doesn't bracket the target."""
+    t, a = track.t, track.a
+    est = np.full(len(targets), np.nan)
+    gap = np.full(len(targets), np.nan)
+    if len(t) < 2:
+        return est, gap
+    k = np.searchsorted(a, targets, side="left")  # first report at or past the target
+    ok = (k > 0) & (k < len(a))
+    k0, k1 = k[ok] - 1, k[ok]
+    frac = (targets[ok] - a[k0]) / (a[k1] - a[k0])  # a[k0] < target <= a[k1], so the denominator is > 0
+    est[ok] = t[k0] + frac * (t[k1] - t[k0])
+    gap[ok] = t[k1] - t[k0]
+    return est, gap
+
+
+def stop_targets(stop_dist: np.ndarray, stop_radius_m: float) -> np.ndarray:
+    """Arrival is entering the stop zone; at the first stop, departure is leaving it (vehicles lay over there)."""
+    targets = stop_dist - stop_radius_m
+    if len(targets):
+        targets[0] = stop_dist[0] + stop_radius_m
+    return targets
+
+
+class ShapeCache:
+    def __init__(self, feed: GtfsFeed) -> None:
+        self._parts = {k[0]: v for k, v in feed.shapes.partition_by("shape_id", as_dict=True).items()}
+        self._lines: dict[str, ShapeLine | None] = {}
+
+    def get(self, shape_id: str | None) -> ShapeLine | None:
+        if shape_id is None:
+            return None
+        if shape_id not in self._lines:
+            part = self._parts.get(shape_id)
+            line = None
+            if part is not None and part.height >= 2:
+                dist = part["dist"].to_numpy() if part["dist"].null_count() == 0 else None
+                line = ShapeLine.from_points(part["lat"].to_numpy(), part["lon"].to_numpy(), dist)
+            self._lines[shape_id] = line
+        return self._lines[shape_id]
+
+
+def _reports(vp: pl.DataFrame, service_date: date, trip_ids: list[str]) -> pl.DataFrame:
+    d = format_gtfs_date(service_date)
+    return (
+        vp.filter(
+            pl.col("trip_id").is_in(trip_ids)
+            & (pl.col("start_date") == d)
+            & pl.col("lat").is_not_null()
+            & pl.col("ts").is_not_null()
+        )
+        .unique(subset=["trip_id", "vehicle_id", "ts"], keep="first", maintain_order=True)
+        .select("trip_id", "vehicle_id", "ts", "lat", "lon", "current_stop_sequence", "current_status")
+        .sort("trip_id", "ts", "vehicle_id")
+    )
+
+
+def infer_arrivals(
+    feed: GtfsFeed,
+    trips: pl.DataFrame,
+    vp: pl.DataFrame,
+    service_date: date,
+    th: Thresholds,
+) -> tuple[pl.DataFrame, list[TripTrack], Counter]:
+    """Arrival estimates for every stop of every observed trip, plus the tracks (for accuracy checks)."""
+    observed = (
+        trips.filter(pl.col("status") == "observed")
+        .select("trip_id")
+        .join(feed.trips.select("trip_id", "shape_id"), on="trip_id", how="left")
+    )
+    trip_ids = observed["trip_id"].to_list()
+    stats: Counter = Counter()
+    if not trip_ids:
+        return pl.DataFrame(schema=ARRIVAL_SCHEMA), [], stats
+
+    shape_of = dict(observed.iter_rows())
+    shapes = ShapeCache(feed)
+    stop_times = (
+        feed.stop_times.filter(pl.col("trip_id").is_in(trip_ids))
+        .join(feed.stops, on="stop_id", how="left")
+        .partition_by("trip_id", as_dict=True)
+    )
+    reports = {k[0]: v for k, v in _reports(vp, service_date, trip_ids).partition_by("trip_id", as_dict=True).items()}
+
+    rows: list[pl.DataFrame] = []
+    tracks: list[TripTrack] = []
+    for trip_id in trip_ids:
+        st = stop_times.get((trip_id,))
+        rep = reports.get(trip_id)
+        line = shapes.get(shape_of[trip_id])
+        if st is None or rep is None or line is None or st.height < 2:
+            stats["trips_without_shape_or_stops"] += 1
+            continue
+        st = st.sort("stop_sequence")
+        if st["lat"].null_count() and st["shape_dist"].null_count() > 1:
+            stats["trips_without_stop_locations"] += 1
+            continue
+        dist = stop_distances(line, st["lat"].to_numpy(), st["lon"].to_numpy(), st["shape_dist"].to_numpy())
+
+        # One vehicle per trip: the one with the most reports (trips occasionally show two).
+        vehicle = rep.group_by("vehicle_id").len().sort(["len", "vehicle_id"], descending=[True, False])[0, 0]
+        if rep["vehicle_id"].n_unique() > 1:
+            stats["trips_with_multiple_vehicles"] += 1
+        rep = rep.filter(pl.col("vehicle_id") == vehicle)
+
+        seqs = st["stop_sequence"].to_numpy()
+        idx_of = {int(s): i for i, s in enumerate(seqs)}
+        idx = np.array([idx_of.get(int(s), -1) if s is not None else -1 for s in rep["current_stop_sequence"]])
+        status = rep["current_status"].to_list()
+        lo, hi = np.full(len(idx), np.nan), np.full(len(idx), np.nan)
+        for i, j in enumerate(idx):
+            if j >= 0:
+                hi[i] = dist[j]
+                lo[i] = dist[j] if status[i] == "STOPPED_AT" else dist[max(j - 1, 0)]
+        along = choose_along(line, rep["lat"].to_numpy(), rep["lon"].to_numpy(), lo, hi, th.off_shape_m)
+        ts = rep["ts"].to_numpy().astype(float)
+        track = clean_track(ts, along, th.back_jitter_m, th.max_speed_mps)
+        stats.update({f"reports_dropped_{k}": v for k, v in track.drops.items()})
+        stats["reports_kept"] += len(track.t)
+        kept = set(track.t.tolist())
+        stopped = [
+            (int(ts[i]), int(idx[i]))
+            for i in range(len(ts))
+            if status[i] == "STOPPED_AT" and idx[i] >= 0 and ts[i] in kept
+        ]
+        tracks.append(TripTrack(trip_id, vehicle, track, dist, seqs, stopped))
+
+        est, gap = crossing_times(track, stop_targets(dist, th.stop_radius_m))
+        sched = st["arrival_s"].to_numpy(allow_copy=True).astype(float)
+        dep = st["departure_s"].to_numpy(allow_copy=True).astype(float)
+        sched[0] = dep[0] if not np.isnan(dep[0]) else sched[0]
+        tp = st["timepoint"]
+        timepoint = (tp == 1) | (tp.is_null() & st["arrival_s"].is_not_null())
+        rows.append(
+            pl.DataFrame(
+                {
+                    "trip_id": trip_id,
+                    "stop_sequence": seqs,
+                    "stop_id": st["stop_id"],
+                    "timepoint": timepoint,
+                    "stop_dist_m": dist,
+                    "scheduled_s": pl.Series(sched).fill_nan(None).cast(pl.Int32),
+                    "estimated_utc": pl.Series(np.round(est * 1e6)).fill_nan(None).cast(pl.Int64),
+                    "bracket_gap_s": pl.Series(gap).fill_nan(None),
+                }
+            ).with_columns(
+                estimated_utc=pl.from_epoch("estimated_utc", time_unit="us").dt.replace_time_zone("UTC"),
+                uncertain=pl.col("bracket_gap_s") > th.max_interp_gap_s,
+            )
+        )
+    stats["trips_tracked"] = len(tracks)
+    if not rows:
+        return pl.DataFrame(schema=ARRIVAL_SCHEMA), tracks, stats
+    out = pl.concat(rows).select(list(ARRIVAL_SCHEMA)).cast(ARRIVAL_SCHEMA)  # type: ignore[arg-type]
+    return out.sort("trip_id", "stop_sequence"), tracks, stats

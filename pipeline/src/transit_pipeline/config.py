@@ -19,6 +19,21 @@ class Thresholds:
     min_day_coverage: float = 0.9
     not_in_realtime_feed: frozenset[str] = field(default_factory=frozenset)
     review_zero_observation_min_judged: int = 5
+    # Arrival inference (spec §11)
+    off_shape_m: float = 100.0
+    back_jitter_m: float = 50.0
+    max_speed_mps: float = 40.0
+    stop_radius_m: float = 25.0
+    max_interp_gap_s: float = 180.0
+    # On-time window at timepoints (spec §5)
+    on_time_early_s: int = 60
+    on_time_late_s: int = 300
+    # Headways (spec §5)
+    frequent_max_headway_s: int = 900
+    frequent_window_start_s: int = 7 * 3600
+    frequent_window_end_s: int = 19 * 3600
+    bunch_ratio: float = 0.25
+    gap_ratio: float = 2.0
 
 
 def load_thresholds(path: Path | None = None) -> Thresholds:
@@ -27,6 +42,8 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         return Thresholds()
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     obs, cov, scope = raw.get("observed_trip", {}), raw.get("coverage", {}), raw.get("scope", {})
+    arr, otp, hw = raw.get("arrivals", {}), raw.get("on_time", {}), raw.get("headways", {})
+    d = Thresholds()
     return Thresholds(
         min_reports=int(obs.get("min_reports", 3)),
         min_stop_sequence_advance=int(obs.get("min_stop_sequence_advance", 1)),
@@ -35,4 +52,16 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         min_day_coverage=float(cov.get("min_day_coverage", 0.9)),
         not_in_realtime_feed=frozenset(str(r) for r in scope.get("not_in_realtime_feed", []) or []),
         review_zero_observation_min_judged=int(scope.get("review_zero_observation_min_judged", 5)),
+        off_shape_m=float(arr.get("off_shape_m", d.off_shape_m)),
+        back_jitter_m=float(arr.get("back_jitter_m", d.back_jitter_m)),
+        max_speed_mps=float(arr.get("max_speed_mps", d.max_speed_mps)),
+        stop_radius_m=float(arr.get("stop_radius_m", d.stop_radius_m)),
+        max_interp_gap_s=float(arr.get("max_interp_gap_s", d.max_interp_gap_s)),
+        on_time_early_s=int(otp.get("early_s", d.on_time_early_s)),
+        on_time_late_s=int(otp.get("late_s", d.on_time_late_s)),
+        frequent_max_headway_s=int(hw.get("frequent_max_headway_s", d.frequent_max_headway_s)),
+        frequent_window_start_s=int(hw.get("frequent_window_start_s", d.frequent_window_start_s)),
+        frequent_window_end_s=int(hw.get("frequent_window_end_s", d.frequent_window_end_s)),
+        bunch_ratio=float(hw.get("bunch_ratio", d.bunch_ratio)),
+        gap_ratio=float(hw.get("gap_ratio", d.gap_ratio)),
     )

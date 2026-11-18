@@ -16,6 +16,7 @@ dependencies = [
   "polars>=1.0",
   "gtfs-realtime-bindings>=1.0",
   "pyyaml>=6.0",
+  "numpy>=2.0",
 ]
 
 [project.scripts]

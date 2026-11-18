@@ -18,7 +18,18 @@ SCHEMAS: dict[str, tuple[str, ...]] = {
     "calendar_dates.txt": ("service_id", "date", "exception_type"),
     "routes.txt": ("route_id", "route_short_name", "route_long_name", "route_type"),
     "trips.txt": ("route_id", "service_id", "trip_id", "direction_id", "shape_id"),
+    "stops.txt": ("stop_id", "stop_lat", "stop_lon"),
+    "shapes.txt": ("shape_id", "shape_pt_lat", "shape_pt_lon", "shape_pt_sequence", "shape_dist_traveled"),
 }
+STOP_TIMES_COLUMNS = (
+    "trip_id",
+    "arrival_time",
+    "departure_time",
+    "stop_id",
+    "stop_sequence",
+    "shape_dist_traveled",
+    "timepoint",
+)
 
 
 @dataclass(frozen=True)
@@ -28,6 +39,10 @@ class GtfsFeed:
     routes: pl.DataFrame
     trips: pl.DataFrame
     trip_times: pl.DataFrame  # trip_id, first_departure_s, last_arrival_s, stop_count
+    # trip_id, stop_sequence, stop_id, arrival_s, departure_s, shape_dist (agency units), timepoint
+    stop_times: pl.DataFrame
+    stops: pl.DataFrame  # stop_id, lat, lon
+    shapes: pl.DataFrame  # shape_id, seq, lat, lon, dist (agency units), sorted by shape_id, seq
 
     def service_range(self) -> tuple[str | None, str | None]:
         """Earliest and latest dates any service is defined for (YYYYMMDD)."""
@@ -63,14 +78,32 @@ def _seconds(col: str) -> pl.Expr:
     )
 
 
+def _float(col: str) -> pl.Expr:
+    return pl.col(col).str.strip_chars().cast(pl.Float64, strict=False)
+
+
+def _int(col: str, dtype: pl.DataType = pl.Int32) -> pl.Expr:
+    return pl.col(col).str.strip_chars().cast(dtype, strict=False)
+
+
 def load_feed(data: bytes) -> GtfsFeed:
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         tables = {name: _read(z, name, cols) for name, cols in SCHEMAS.items()}
-        stop_times = _read(z, "stop_times.txt", ("trip_id", "arrival_time", "departure_time", "stop_sequence"))
+        raw_stop_times = _read(z, "stop_times.txt", STOP_TIMES_COLUMNS)
 
+    stop_times = raw_stop_times.select(
+        "trip_id",
+        "stop_id",
+        stop_sequence=_int("stop_sequence"),
+        arrival_s=_seconds("arrival_time"),
+        departure_s=_seconds("departure_time"),
+        shape_dist=_float("shape_dist_traveled"),
+        timepoint=_int("timepoint", pl.Int8),
+    ).sort("trip_id", "stop_sequence")
     trip_times = (
-        stop_times.with_columns(arr=_seconds("arrival_time"), dep=_seconds("departure_time"))
-        .with_columns(arr=pl.coalesce("arr", "dep"), dep=pl.coalesce("dep", "arr"))
+        stop_times.with_columns(
+            arr=pl.coalesce("arrival_s", "departure_s"), dep=pl.coalesce("departure_s", "arrival_s")
+        )
         .group_by("trip_id")
         .agg(
             first_departure_s=pl.col("dep").min(),
@@ -79,12 +112,27 @@ def load_feed(data: bytes) -> GtfsFeed:
         )
         .sort("trip_id")
     )
+    stops = tables["stops.txt"].select("stop_id", lat=_float("stop_lat"), lon=_float("stop_lon"))
+    shapes = (
+        tables["shapes.txt"]
+        .select(
+            "shape_id",
+            seq=_int("shape_pt_sequence"),
+            lat=_float("shape_pt_lat"),
+            lon=_float("shape_pt_lon"),
+            dist=_float("shape_dist_traveled"),
+        )
+        .sort("shape_id", "seq")
+    )
     return GtfsFeed(
         calendar=tables["calendar.txt"],
         calendar_dates=tables["calendar_dates.txt"],
         routes=tables["routes.txt"],
         trips=tables["trips.txt"],
         trip_times=trip_times,
+        stop_times=stop_times,
+        stops=stops,
+        shapes=shapes,
     )
 
 
