@@ -121,9 +121,10 @@ def process_service_date(
     metrics = daily_route_metrics(trips).join(on_time_metrics(classified), on="route_id", how="left")
     headways = headway_metrics(sel.feed, trips, classified, minutes, origin, thresholds)
     arrivals = classified.select(
-        "trip_id", "route_id", "direction_id", "stop_sequence", "stop_id", "timepoint",
-        pl.col("stop_dist_m").round(1), "scheduled_utc", "estimated_utc", pl.col("delay_s").round(1),
-        "bracket_gap_s", "uncertain", "otp_class",
+        "trip_id", "route_id", "direction_id", "vehicle_id", "stop_sequence", "stop_id", "timepoint",
+        "is_first", "is_last", pl.col("stop_dist_m").round(1), "arrival_utc", "departure_utc",
+        "arrival_gap_s", "departure_gap_s", "scheduled_event_utc", "event_utc", pl.col("delay_s").round(1),
+        "uncertain", "otp_class",
     ).sort("trip_id", "stop_sequence")  # fmt: skip
 
     meta = {
@@ -143,8 +144,8 @@ def process_service_date(
         "arrivals": {
             **dict(sorted(arrival_stats.items())),
             "stop_estimates": arrivals.height,
-            "estimated": int(arrivals["estimated_utc"].is_not_null().sum()),
-            "uncertain": int(arrivals["uncertain"].fill_null(False).sum()),
+            "departures_estimated": int(arrivals["departure_utc"].is_not_null().sum()),
+            "events_uncertain": int((arrivals["event_utc"].is_not_null() & arrivals["uncertain"]).sum()),
             "timepoints_judged": int(arrivals["otp_class"].is_not_null().sum()),
         },
         "frequent_route_directions": headways.height,

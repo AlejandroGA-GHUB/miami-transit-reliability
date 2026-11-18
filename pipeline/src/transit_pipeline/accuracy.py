@@ -5,7 +5,8 @@ measure the interpolation error, not GPS error or a mislabeled trip, and every p
 
 1. Leave-one-out: hide each interior report of a track, interpolate its time from its neighbours at its
    distance along the shape, and compare with the real report time. The neighbours are ~2 minutes apart,
-   twice the normal spacing, so this overstates the error of estimates made from all reports.
+   twice the normal spacing, so this overstates the error of estimates made from all reports. Brackets
+   longer than twice `max_interp_gap_s` (vehicles that went silent) are left out.
 2. Stop events: for each report the feed marks STOPPED_AT a stop, hide it, estimate the arrival at that
    stop from the rest of the track, and compare. The vehicle was at the stop at the report time, which is
    at or after its true arrival, so a negative error of up to the dwell time is expected.
@@ -15,14 +16,16 @@ from __future__ import annotations
 
 import numpy as np
 
-from .arrivals import Track, TripTrack, crossing_times, stop_targets
+from .arrivals import Track, TripTrack, crossing_times
 from .config import Thresholds
 
 SOURCE_NOTE = "Measured against the vehicles' own GPS reports, not independent field observations."
 MIN_MOVE_M = 50.0  # leave-one-out skips points where the vehicle barely moved (dwells): no time is defined
 
 
-def leave_one_out(tracks: list[TripTrack]) -> tuple[np.ndarray, np.ndarray]:
+def leave_one_out(tracks: list[TripTrack], max_bracket_s: float) -> tuple[np.ndarray, np.ndarray]:
+    """Only where the two neighbours are at most `max_bracket_s` apart: twice the gap estimates are trusted
+    with, so the check covers the normal reporting regime rather than vehicles that went silent."""
     errors, brackets = [], []
     for tt in tracks:
         t, a = tt.track.t, tt.track.a
@@ -30,7 +33,7 @@ def leave_one_out(tracks: list[TripTrack]) -> tuple[np.ndarray, np.ndarray]:
             continue
         a0, a1, ak = a[:-2], a[2:], a[1:-1]
         t0, t1, tk = t[:-2], t[2:], t[1:-1]
-        ok = (a1 - a0 >= MIN_MOVE_M) & (ak > a0) & (ak < a1)
+        ok = (a1 - a0 >= MIN_MOVE_M) & (ak > a0) & (ak < a1) & (t1 - t0 <= max_bracket_s)
         pred = t0[ok] + (ak[ok] - a0[ok]) / (a1[ok] - a0[ok]) * (t1[ok] - t0[ok])
         errors.append(pred - tk[ok])
         brackets.append(t1[ok] - t0[ok])
@@ -44,9 +47,9 @@ def stop_event_errors(tracks: list[TripTrack], th: Thresholds) -> tuple[np.ndarr
     for tt in tracks:
         if not tt.stopped_at:
             continue
-        targets = stop_targets(tt.stop_dist, th.stop_radius_m)
+        targets = tt.stop_dist - th.stop_radius_m  # arrival: entering the stop radius
         for ts, idx in tt.stopped_at:
-            if idx == 0:  # first stop is a departure estimate; a STOPPED_AT report there is the layover
+            if idx == 0:  # vehicles lay over at the first stop; there is no arrival to estimate
                 continue
             keep = tt.track.t != ts
             est, gap = crossing_times(Track(tt.track.t[keep], tt.track.a[keep]), targets[idx : idx + 1])
@@ -73,6 +76,6 @@ def _summary(errors: np.ndarray, brackets: np.ndarray) -> dict:
 def accuracy_summary(tracks: list[TripTrack], th: Thresholds) -> dict:
     return {
         "source": SOURCE_NOTE,
-        "leave_one_out": _summary(*leave_one_out(tracks)),
+        "leave_one_out": _summary(*leave_one_out(tracks, 2 * th.max_interp_gap_s)),
         "stopped_at_events": _summary(*stop_event_errors(tracks, th)),
     }

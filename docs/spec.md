@@ -305,7 +305,13 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
    - Handle layovers at terminals (a stationary vehicle before departure).
 3. **Interpolate** the time the vehicle passed each stop's distance, using the observations just before and after. If the gap between those observations is larger than `max_interp_gap` (default 180s), mark that arrival "uncertain" and leave it out of on-time stats.
 4. **Optionally cross-check** with trip-updates arrival times where provided (Swiftly predictions/actuals **[VERIFY]**) and report how often the two agree.
-5. **Error budget:** the accuracy report (§12.3) measures interpolation error against ground-truth rides. Every on-time figure links to that measured error.
+5. **Error budget:** the accuracy report (§12.3) measures interpolation error with the data-derived checks. Every on-time figure links to that measured error.
+
+**As built (2026-11-18, `arrivals.py`, `performance.py`, `accuracy.py`):**
+- Positions are projected onto the trip's shape; where a shape passes a point more than once, the vehicle's reported stop picks the pass. Stop distances come from `shape_dist_traveled` when complete (97.5% of Miami stop_times; blank = first stop), otherwise from ordered projection.
+- Arrival = entering a 25 m radius around the stop; departure = leaving it. Estimates bracketed by reports more than 180 s apart are not used (Miami vehicles report every ~60 s).
+- **On-time** is judged by departure at timepoints (arrival at the last stop), not at the first stop, and **for buses only** (§18, 2026-11-18).
+- **Headways** use departures at timepoints except first and last stops, for route directions whose median scheduled headway 7 AM–7 PM is ≤ 15 min. Coupled rail/Metromover cars within 30 s count as one train. A headway is dropped when the collector missed a minute inside it or a not-reliably-tracked trip was scheduled within 5 min; excess wait is computed per unbroken run. Rows with < 80% of trips observed are flagged `low_coverage`.
 
 ---
 
@@ -476,6 +482,9 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-18 | Audit at 12:05 PM ET: collector coverage Nov 18 (UTC, so far) VP 1,020/1,024 (99.61%), TU 204/205; 4 missed triggers (no marker) and 1 Swiftly timeout (10 s) since go-live. GitHub scheduled runs were 75 min and ~15 h late (both found nothing pending). Storage 177.9 MB (1.78%). |
 | 2026-11-18 | **Compaction is now started by the Worker** (cron `40 0 * * *`, 7:40 PM EST) through GitHub's workflow_dispatch API, because GitHub's own schedule ran 75 min to ~15 h late. Token: fine-grained, this repo only, Actions read/write (repo contents denied), Worker secret `GITHUB_TOKEN`, local `.env` `GITHUB_API_KEY`, **expires 2027-02-16**. Each result is written to `control/miami/dispatch.json` (+1 Class A/day). GitHub's 06:40 UTC schedule stays as the backup. |
 | 2026-11-18 | **Static GTFS deduplicated by content:** `dedupe-static` (run after daily compaction) moves each download to `versions/{sha256}.zip` and records it as a *sighting* in `versions.json`. Version selection treats every sighting as a publication, so a re-published older zip takes over again from that time. Downloads are deleted only after the copy is re-read and its hash verified. |
+| 2026-11-18 | **Collector retries once** after a timeout or 5xx (4 VP timeouts at 10 s on Nov 18). Worst case 36 Swiftly requests per 15 min (limit 180); no R2 change. |
+| 2026-11-18 | **Phase 3 method fixed against real data** (Nov 18, partial day, 4,673 trips tracked). First pass gave bus on-time 47.9% with 26.5% early. Measured causes and fixes: (1) trips "leaving the first stop" >3 min early were back on schedule by the next timepoint (median −24 s): terminal repositioning, so first stops aren't judged; (2) buses arrive early at timepoints and hold: judge departures; (3) Metrorail/Metromover delays were near-constant within a trip (median spread 59 s) but spread up to 32 min across trips (53% of rail trips > 5 min "late" throughout): feed trip labels don't follow the timetable for those modes, so on-time is bus-only and rail/mover use headways; (4) Metromover inner-loop cars report as two vehicles 0–21 s apart (50% "bunching"): merge passes within 30 s for rail/mover; (5) excess wait mixed excluded spans with full schedule spans (values to −7,400 s): computed per unbroken run. After: bus on-time 51.8% / 21.2% early / 27.0% late (partial day, not for publication; MDT's window still [VERIFY]). |
+| 2026-11-18 | **Initial accuracy (Nov 18, partial; same-GPS checks, not independent):** leave-one-out over ~120 s brackets: median 17.4 s, p90 47.1 s (n = 194,344). Hidden STOPPED_AT reports vs estimated arrival: median −12.0 s signed, p90 81.7 s absolute (n = 95,241). |
 | | Measured 24h feed sizes: _pending_ |
 
 ---

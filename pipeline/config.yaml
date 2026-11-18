@@ -74,14 +74,19 @@ arrivals:
   off_shape_m: 100        # reports farther than this from the trip's shape are dropped (detours, GPS error)
   back_jitter_m: 50       # backward moves up to this are flattened; larger ones are dropped
   max_speed_mps: 40       # faster implied moves between reports are dropped as jumps (~90 mph)
-  stop_radius_m: 25       # a vehicle within this of the stop has arrived; first stop: departed once past it
-  max_interp_gap_s: 180   # estimates bracketed by reports further apart are kept but marked uncertain
+  stop_radius_m: 25       # arrival = entering this radius around the stop; departure = leaving it
+  max_interp_gap_s: 180   # estimates bracketed by reports further apart are kept but not used for metrics
 
 on_time:
-  # A timepoint arrival is on time from 1 minute early to 5 minutes late: the common US convention.
+  # A timepoint is on time from 1 minute early to 5 minutes late: the common US convention. Judged by
+  # departure (arrival at the last stop); the first stop is not judged (terminal repositioning).
   # MDT's own window is not yet verified (spec §5 [VERIFY]); don't compare with MDT's reported OTP until it is.
   early_s: 60
   late_s: 300
+  # Buses only. On 2026-11-18, Metrorail and Metromover delays were near-constant within each trip (median
+  # spread 59 s) yet up to 32 min across trips: the feed's trip labels don't follow the timetable for those
+  # modes, so they are measured by headways.
+  route_types: ["3"]
 
 headways:
   # A route direction is "frequent" when its median scheduled headway at timepoints between 7 AM and 7 PM
@@ -91,3 +96,10 @@ headways:
   frequent_window_end_s: 68400     # 19:00
   bunch_ratio: 0.25   # observed headway below this share of the scheduled headway: bunched
   gap_ratio: 2.0      # above this multiple: a gap
+  # Metromover cars run coupled but report as separate vehicles (seen 2026-11-18: pairs 0-21 s apart at
+  # every stop). For these modes, passes within the window count as one train.
+  coupled_route_types: ["0", "1", "2"]
+  coupled_window_s: 30
+  # Rows where fewer than this share of judged trips were observed are flagged low_coverage: their gaps
+  # mostly measure what the feed is missing (e.g. Metromover inner loop on 2026-11-18: ~35% observed).
+  min_observed_share: 0.8

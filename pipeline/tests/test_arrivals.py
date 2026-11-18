@@ -4,7 +4,7 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from transit_pipeline.arrivals import Track, choose_along, clean_track, crossing_times, stop_targets
+from transit_pipeline.arrivals import Track, choose_along, clean_track, crossing_times
 from transit_pipeline.geometry import ShapeLine, stop_distances
 
 LAT = 25.70
@@ -98,10 +98,6 @@ def test_crossing_uses_the_first_arrival_when_a_vehicle_dwells() -> None:
     tr = Track(np.array([0, 60, 120, 180], dtype=float), np.array([0, 500, 500, 900], dtype=float))
     est, _ = crossing_times(tr, np.array([500.0]))
     assert est[0] == 60
-
-
-def test_first_stop_target_is_departure_and_later_stops_arrival() -> None:
-    np.testing.assert_array_equal(stop_targets(np.array([0.0, 500, 900]), 25), [25, 475, 875])
 
 
 @given(

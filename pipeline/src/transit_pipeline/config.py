@@ -28,12 +28,16 @@ class Thresholds:
     # On-time window at timepoints (spec §5)
     on_time_early_s: int = 60
     on_time_late_s: int = 300
+    on_time_route_types: frozenset[str] = frozenset({"3"})
     # Headways (spec §5)
     frequent_max_headway_s: int = 900
     frequent_window_start_s: int = 7 * 3600
     frequent_window_end_s: int = 19 * 3600
     bunch_ratio: float = 0.25
     gap_ratio: float = 2.0
+    coupled_route_types: frozenset[str] = frozenset({"0", "1", "2"})
+    coupled_window_s: float = 30.0
+    headway_min_observed_share: float = 0.8
 
 
 def load_thresholds(path: Path | None = None) -> Thresholds:
@@ -59,9 +63,13 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         max_interp_gap_s=float(arr.get("max_interp_gap_s", d.max_interp_gap_s)),
         on_time_early_s=int(otp.get("early_s", d.on_time_early_s)),
         on_time_late_s=int(otp.get("late_s", d.on_time_late_s)),
+        on_time_route_types=frozenset(str(x) for x in otp.get("route_types", sorted(d.on_time_route_types))),
         frequent_max_headway_s=int(hw.get("frequent_max_headway_s", d.frequent_max_headway_s)),
         frequent_window_start_s=int(hw.get("frequent_window_start_s", d.frequent_window_start_s)),
         frequent_window_end_s=int(hw.get("frequent_window_end_s", d.frequent_window_end_s)),
         bunch_ratio=float(hw.get("bunch_ratio", d.bunch_ratio)),
         gap_ratio=float(hw.get("gap_ratio", d.gap_ratio)),
+        coupled_route_types=frozenset(str(x) for x in hw.get("coupled_route_types", sorted(d.coupled_route_types))),
+        coupled_window_s=float(hw.get("coupled_window_s", d.coupled_window_s)),
+        headway_min_observed_share=float(hw.get("min_observed_share", d.headway_min_observed_share)),
     )

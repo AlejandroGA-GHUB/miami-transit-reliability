@@ -1,8 +1,9 @@
 """Inferred stop arrival times from position reports (spec §11).
 
 For each observed trip: project its vehicle's reports onto the trip's shape, clean the track so it only
-moves forward, then interpolate when the vehicle crossed each stop. An estimate whose bracketing reports
-are more than `max_interp_gap_s` apart is kept but marked uncertain, and left out of on-time statistics.
+moves forward, then interpolate when the vehicle entered (arrival) and left (departure) each stop's radius.
+Each estimate carries the time between its bracketing reports; downstream metrics leave out estimates whose
+gap exceeds `max_interp_gap_s`.
 """
 
 from __future__ import annotations
@@ -23,14 +24,19 @@ DROP_REASONS = ("off_shape", "backward", "jump", "same_time")
 
 ARRIVAL_SCHEMA = {
     "trip_id": pl.String,
+    "vehicle_id": pl.String,
     "stop_sequence": pl.Int32,
     "stop_id": pl.String,
     "timepoint": pl.Boolean,
+    "is_first": pl.Boolean,
+    "is_last": pl.Boolean,
     "stop_dist_m": pl.Float64,
-    "scheduled_s": pl.Int32,  # seconds from the service-day origin: departure at the first stop, arrival after
-    "estimated_utc": pl.Datetime("us", "UTC"),
-    "bracket_gap_s": pl.Float64,
-    "uncertain": pl.Boolean,
+    "scheduled_arrival_s": pl.Int32,  # seconds from the service-day origin
+    "scheduled_departure_s": pl.Int32,
+    "arrival_utc": pl.Datetime("us", "UTC"),
+    "arrival_gap_s": pl.Float64,  # time between the reports bracketing the estimate
+    "departure_utc": pl.Datetime("us", "UTC"),
+    "departure_gap_s": pl.Float64,
 }
 
 
@@ -132,12 +138,9 @@ def crossing_times(track: Track, targets: np.ndarray) -> tuple[np.ndarray, np.nd
     return est, gap
 
 
-def stop_targets(stop_dist: np.ndarray, stop_radius_m: float) -> np.ndarray:
-    """Arrival is entering the stop zone; at the first stop, departure is leaving it (vehicles lay over there)."""
-    targets = stop_dist - stop_radius_m
-    if len(targets):
-        targets[0] = stop_dist[0] + stop_radius_m
-    return targets
+def _utc_us(seconds: np.ndarray) -> pl.Series:
+    us = pl.Series(np.round(seconds * 1e6)).fill_nan(None).cast(pl.Int64)
+    return pl.from_epoch(us, time_unit="us").dt.replace_time_zone("UTC")
 
 
 class ShapeCache:
@@ -243,27 +246,28 @@ def infer_arrivals(
         ]
         tracks.append(TripTrack(trip_id, vehicle, track, dist, seqs, stopped))
 
-        est, gap = crossing_times(track, stop_targets(dist, th.stop_radius_m))
-        sched = st["arrival_s"].to_numpy(allow_copy=True).astype(float)
-        dep = st["departure_s"].to_numpy(allow_copy=True).astype(float)
-        sched[0] = dep[0] if not np.isnan(dep[0]) else sched[0]
+        arr, arr_gap = crossing_times(track, dist - th.stop_radius_m)  # entering the stop radius
+        dep, dep_gap = crossing_times(track, dist + th.stop_radius_m)  # leaving it
         tp = st["timepoint"]
-        timepoint = (tp == 1) | (tp.is_null() & st["arrival_s"].is_not_null())
+        n = len(seqs)
         rows.append(
             pl.DataFrame(
                 {
                     "trip_id": trip_id,
+                    "vehicle_id": vehicle,
                     "stop_sequence": seqs,
                     "stop_id": st["stop_id"],
-                    "timepoint": timepoint,
+                    "timepoint": (tp == 1) | (tp.is_null() & st["arrival_s"].is_not_null()),
+                    "is_first": np.arange(n) == 0,
+                    "is_last": np.arange(n) == n - 1,
                     "stop_dist_m": dist,
-                    "scheduled_s": pl.Series(sched).fill_nan(None).cast(pl.Int32),
-                    "estimated_utc": pl.Series(np.round(est * 1e6)).fill_nan(None).cast(pl.Int64),
-                    "bracket_gap_s": pl.Series(gap).fill_nan(None),
+                    "scheduled_arrival_s": st["arrival_s"].fill_null(st["departure_s"]),
+                    "scheduled_departure_s": st["departure_s"].fill_null(st["arrival_s"]),
+                    "arrival_utc": _utc_us(arr),
+                    "arrival_gap_s": pl.Series(arr_gap).fill_nan(None),
+                    "departure_utc": _utc_us(dep),
+                    "departure_gap_s": pl.Series(dep_gap).fill_nan(None),
                 }
-            ).with_columns(
-                estimated_utc=pl.from_epoch("estimated_utc", time_unit="us").dt.replace_time_zone("UTC"),
-                uncertain=pl.col("bracket_gap_s") > th.max_interp_gap_s,
             )
         )
     stats["trips_tracked"] = len(tracks)

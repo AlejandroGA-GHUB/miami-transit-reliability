@@ -18,15 +18,17 @@ NOW = datetime(2026, 11, 19, 12, tzinfo=UTC)
 # Fixture plus: T5 (R1, 08:00-08:20 EST) inside a collector gap, T6 on route "TROLLEY" (not in the RT feed),
 # T7 (R1) running 8 minutes late, and R3: a frequent route (every 10 min, 09:00-09:50 EST) where T10 runs
 # 8 minutes late and bunches with T11, and T13 is a ghost whose missing bus leaves a gap before T14 (1 min late).
-# Every bus trip runs stop A -> B (untimed) -> C, 30 minutes north along shape S1 at constant speed.
+# These trips run stop A -> B (timepoint, +15 min) -> C (+30 min) north along shape S1 at constant speed;
+# T1 (from the base fixture) has B untimed.
 R3_TRIPS = {"T10": (9, 0), "T11": (9, 10), "T12": (9, 20), "T13": (9, 30), "T14": (9, 40), "T15": (9, 50)}
 
 
 def _bus_stop_times(trip: str, hh: int, mm: int) -> str:
     end_h, end_m = hh + (mm + 30) // 60, (mm + 30) % 60
+    mid_h, mid_m = hh + (mm + 15) // 60, (mm + 15) % 60
     return (
         f"{trip},{hh:02d}:{mm:02d}:00,{hh:02d}:{mm:02d}:00,A,1,1\n"
-        f"{trip},,,B,2,0\n"
+        f"{trip},{mid_h:02d}:{mid_m:02d}:00,{mid_h:02d}:{mid_m:02d}:00,B,2,1\n"
         f"{trip},{end_h:02d}:{end_m:02d}:00,{end_h:02d}:{end_m:02d}:00,C,3,1\n"
     )
 
@@ -158,19 +160,21 @@ def test_golden_day_statuses_and_metrics() -> None:
 def test_golden_day_arrivals_and_on_time() -> None:
     out = run(golden_store())
     a = {(r["trip_id"], r["stop_id"]): r for r in out.arrivals.iter_rows(named=True)}
-    # Constant speed, so interpolation is exact: departs A 13.5 s after the actual start (leaving the 25 m
-    # stop radius), reaches C's radius 13.5 s before the 30-minute mark. B is untimed, so it isn't judged.
-    assert a[("T1", "A")]["delay_s"] == round(STOP_RADIUS_S, 1)
+    # Constant speed, so interpolation is exact. Departure = leaving the 25 m stop radius (13.5 s after
+    # passing the stop); arrival = entering it (13.5 s before). The last stop is judged by arrival.
+    assert a[("T1", "A")]["delay_s"] == round(STOP_RADIUS_S, 1)  # departure, but first stops aren't judged
+    assert a[("T1", "A")]["otp_class"] is None
     assert a[("T1", "C")]["delay_s"] == round(-STOP_RADIUS_S, 1)
-    assert a[("T7", "A")]["delay_s"] == round(480 + STOP_RADIUS_S, 1)
-    assert a[("T1", "B")]["otp_class"] is None and a[("T1", "B")]["estimated_utc"] is not None
-    late = sorted({t for (t, _), r in a.items() if r["otp_class"] == "late"})
-    assert late == ["T10", "T7"]
-    assert not any(r["uncertain"] for r in a.values())
+    assert a[("T7", "B")]["delay_s"] == round(480 + STOP_RADIUS_S, 1)
+    assert a[("T1", "B")]["otp_class"] is None and a[("T1", "B")]["departure_utc"] is not None  # untimed
+    late = sorted({(t, s) for (t, s), r in a.items() if r["otp_class"] == "late"})
+    assert late == [("T10", "B"), ("T10", "C"), ("T7", "B"), ("T7", "C")]
+    assert not any(r["uncertain"] for r in a.values() if r["event_utc"] is not None)
 
     m = {r["route_id"]: r for r in out.metrics.iter_rows(named=True)}
-    assert (m["ALL"]["timepoint_arrivals"], m["ALL"]["on_time"], m["ALL"]["late"], m["ALL"]["early"]) == (14, 10, 4, 0)
-    assert m["R1"]["on_time_rate"] == 2 / 4
+    # T1: C; T7 and the five observed R3 trips: B and C.
+    assert (m["ALL"]["timepoints_judged"], m["ALL"]["on_time"], m["ALL"]["late"], m["ALL"]["early"]) == (13, 9, 4, 0)
+    assert m["R1"]["on_time_rate"] == 1 / 3
 
 
 def test_golden_day_headways_on_the_frequent_route() -> None:
@@ -178,11 +182,12 @@ def test_golden_day_headways_on_the_frequent_route() -> None:
     assert headways.height == 1  # R1 runs hourly: not frequent
     hw = headways.row(0, named=True)
     assert (hw["route_id"], hw["scheduled_headway_median_s"]) == ("R3", 600)
-    # At A and at C the observed headways are 120 (T10-T11, bunched), 600, 1260 (T12-T14 across the ghost:
-    # a gap, > 2 x 600) and 540 seconds.
-    assert (hw["headways"], hw["bunched"], hw["gaps"]) == (8, 2, 2)
+    # Departures at B (first and last stops aren't used): 120 s (T10-T11, bunched), 600, 1260 (T12-T14
+    # across the ghost T13: a gap, > 2 x 600) and 540 s.
+    assert (hw["headways"], hw["bunched"], hw["gaps"]) == (4, 1, 1)
     # Average wait sum(h^2)/(2 sum(h)) = 2,253,600 / 5,040 = 447.14 s vs 300 s scheduled.
     assert abs(hw["excess_wait_s"] - (2_253_600 / 5_040 - 300)) < 1e-6
+    assert hw["observed_share"] == 5 / 6 and hw["low_coverage"] is False  # T13 unobserved
 
 
 def test_golden_day_accuracy_checks() -> None:
