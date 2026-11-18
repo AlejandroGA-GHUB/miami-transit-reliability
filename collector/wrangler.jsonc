@@ -8,14 +8,15 @@
   "preview_urls": false,
   "triggers": {
     // Must match CRON_* in src/config.ts. Free plan allows 5 per account.
-    "crons": ["* * * * *", "7 * * * *", "15 9 * * *"]
+    "crons": ["* * * * *", "7 * * * *", "15 9 * * *", "40 0 * * *"]
   },
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "transit-reliability-data" }],
   "vars": {
     "AGENCY": "miami",
     "SWIFTLY_BASE_URL": "https://api.goswift.ly/real-time",
-    "STATIC_GTFS_URL": "https://www.miamidade.gov/transit/googletransit/current/google_transit.zip"
+    "STATIC_GTFS_URL": "https://www.miamidade.gov/transit/googletransit/current/google_transit.zip",
+    "GITHUB_REPO": "AlejandroGA-GHUB/miami-transit-reliability"
   },
-  // SWIFTLY_API_KEY is a secret: `wrangler secret put SWIFTLY_API_KEY`.
+  // Secrets (`wrangler secret put NAME`): SWIFTLY_API_KEY, and GITHUB_TOKEN for the compaction dispatch.
   "observability": { "enabled": true }
 }

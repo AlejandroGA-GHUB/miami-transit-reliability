@@ -31,3 +31,8 @@ export function staticFetchedKey(agency: string, ms: number): string {
 export function staticLatestKey(agency: string): string {
   return `gtfs/${agency}/latest.json`;
 }
+
+/** Outcome of the latest workflow dispatch, overwritten daily. */
+export function dispatchStatusKey(agency: string): string {
+  return `control/${agency}/dispatch.json`;
+}

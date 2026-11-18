@@ -1,6 +1,7 @@
 import { checkBudget } from "./budget";
 import { runMinute } from "./collect";
-import { CRON_BUDGET, CRON_STATIC } from "./config";
+import { CRON_BUDGET, CRON_DISPATCH, CRON_STATIC } from "./config";
+import { dispatchCompaction } from "./dispatch";
 import type { Env } from "./env";
 import { archiveStaticGtfs } from "./static-gtfs";
 
@@ -19,6 +20,13 @@ export default {
       }
       case CRON_STATIC: {
         console.log(JSON.stringify({ event: "static-gtfs", ...(await archiveStaticGtfs(env, fetchFn, now)) }));
+        break;
+      }
+      case CRON_DISPATCH: {
+        const result = await dispatchCompaction(env, fetchFn, now);
+        const log = JSON.stringify({ event: "dispatch", ...result });
+        if (result.outcome !== "dispatched" || result.tokenWarning) console.warn(log);
+        else console.log(log);
         break;
       }
       default: {

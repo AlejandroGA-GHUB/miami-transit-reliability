@@ -4,6 +4,10 @@ export interface Env {
   SWIFTLY_BASE_URL: string;
   STATIC_GTFS_URL: string;
   SWIFTLY_API_KEY: string;
+  /** owner/name of the repository whose compaction workflow the Worker starts. */
+  GITHUB_REPO: string;
+  /** Fine-grained token limited to that repository with Actions: read and write. */
+  GITHUB_TOKEN?: string;
 }
 
 export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;

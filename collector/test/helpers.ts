@@ -2,6 +2,7 @@ import type { Env, FetchFn } from "../src/env";
 import { FakeBucket } from "./fake-bucket";
 
 export const SECRET = "test-secret-key-123";
+export const GH_TOKEN = "github_pat_test_456";
 
 export function makeEnv(bucket = new FakeBucket()): { env: Env; bucket: FakeBucket } {
   return {
@@ -12,6 +13,8 @@ export function makeEnv(bucket = new FakeBucket()): { env: Env; bucket: FakeBuck
       SWIFTLY_BASE_URL: "https://api.example.test/real-time",
       STATIC_GTFS_URL: "https://static.example.test/gtfs.zip",
       SWIFTLY_API_KEY: SECRET,
+      GITHUB_REPO: "owner/repo",
+      GITHUB_TOKEN: GH_TOKEN,
     },
   };
 }

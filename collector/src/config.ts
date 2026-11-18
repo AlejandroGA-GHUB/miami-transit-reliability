@@ -26,6 +26,15 @@ export const STATIC_MAX_BYTES = 100_000_000;
 export const CRON_COLLECT = "* * * * *";
 export const CRON_BUDGET = "7 * * * *";
 export const CRON_STATIC = "15 9 * * *";
+/** 00:40 UTC (7:40 PM EST): the UTC day's last snapshot plus the 15-minute grace compaction waits for. */
+export const CRON_DISPATCH = "40 0 * * *";
+
+/** Workflow the Worker starts at CRON_DISPATCH; GitHub's own schedule for it runs late by hours. */
+export const COMPACT_WORKFLOW = "compact.yml";
+export const GITHUB_API = "https://api.github.com";
+export const DISPATCH_TIMEOUT_MS = 15_000;
+/** Log a warning once the GitHub token has fewer days than this left. */
+export const TOKEN_WARN_DAYS = 14;
 
 /**
  * R2 free tier: 10 GB-month of storage. Decimal GB is the smaller reading of "10 GB",
