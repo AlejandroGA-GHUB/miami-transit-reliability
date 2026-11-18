@@ -1,0 +1,148 @@
+"""Matches real-time observations to scheduled trips and assigns each trip a status.
+
+Statuses (spec §5):
+  observed    enough position reports with forward progress
+  canceled    explicitly CANCELED in trip updates (and not observed)
+  no_data     not observed, and the collector missed too much of the trip's span to judge it
+  unobserved  everything else ("didn't appear in the feed", which is not the same as "didn't run")
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_left, bisect_right
+from collections.abc import Iterable
+from datetime import date, datetime, timedelta
+
+import polars as pl
+
+from .config import Thresholds
+from .gtfs_time import format_gtfs_date
+
+STATUSES = ("observed", "canceled", "no_data", "unobserved")
+EARTH_RADIUS_M = 6_371_000.0
+
+
+def _haversine_m(lat1: pl.Expr, lon1: pl.Expr, lat2: pl.Expr, lon2: pl.Expr) -> pl.Expr:
+    p1, p2 = lat1.radians(), lat2.radians()
+    dlat, dlon = (lat2 - lat1).radians(), (lon2 - lon1).radians()
+    a = (dlat / 2).sin().pow(2) + p1.cos() * p2.cos() * (dlon / 2).sin().pow(2)
+    return 2 * EARTH_RADIUS_M * a.sqrt().arcsin()
+
+
+def trip_observations(vp: pl.DataFrame, service_date: date) -> pl.DataFrame:
+    """Per trip_id on the service date: report count, vehicles, first/last seen, progress."""
+    d = format_gtfs_date(service_date)
+    reports = (
+        vp.filter(pl.col("trip_id").is_not_null() & (pl.col("start_date") == d))
+        .with_columns(
+            report_utc=pl.coalesce(
+                pl.from_epoch(pl.col("ts"), time_unit="s").dt.replace_time_zone("UTC"), pl.col("snapshot_utc")
+            )
+        )
+        # The same report appears in consecutive snapshots until the vehicle sends a new one.
+        .unique(subset=["trip_id", "vehicle_id", "report_utc"], keep="first", maintain_order=True)
+        .sort("trip_id", "report_utc", "vehicle_id")
+    )
+    return (
+        reports.group_by("trip_id")
+        .agg(
+            n_reports=pl.len(),
+            n_vehicles=pl.col("vehicle_id").n_unique(),
+            first_seen_utc=pl.col("report_utc").min(),
+            last_seen_utc=pl.col("report_utc").max(),
+            stop_sequence_advance=(pl.col("current_stop_sequence").max() - pl.col("current_stop_sequence").min()),
+            first_lat=pl.col("lat").drop_nulls().first(),
+            first_lon=pl.col("lon").drop_nulls().first(),
+            last_lat=pl.col("lat").drop_nulls().last(),
+            last_lon=pl.col("lon").drop_nulls().last(),
+        )
+        .with_columns(
+            straight_line_m=_haversine_m(
+                pl.col("first_lat"), pl.col("first_lon"), pl.col("last_lat"), pl.col("last_lon")
+            )
+        )
+        .drop("first_lat", "first_lon", "last_lat", "last_lon")
+        .sort("trip_id")
+    )
+
+
+def canceled_trip_ids(tu: pl.DataFrame, service_date: date) -> pl.DataFrame:
+    d = format_gtfs_date(service_date)
+    return (
+        tu.filter(
+            (pl.col("schedule_relationship") == "CANCELED")
+            & pl.col("trip_id").is_not_null()
+            & ((pl.col("start_date") == d) | pl.col("start_date").is_null())
+        )
+        .group_by("trip_id")
+        .agg(canceled_first_seen_utc=pl.col("snapshot_utc").min())
+        .sort("trip_id")
+    )
+
+
+class CapturedMinutes:
+    """Answers "what share of the minutes in [start, end] did the collector capture?" in O(log n)."""
+
+    def __init__(self, minutes: Iterable[datetime]) -> None:
+        self._m = sorted({int(m.timestamp()) // 60 for m in minutes})
+
+    def share(self, start: datetime, end: datetime) -> float:
+        a, b = int(start.timestamp()) // 60, int(end.timestamp()) // 60
+        if b < a:
+            a, b = b, a
+        total = b - a + 1
+        got = bisect_right(self._m, b) - bisect_left(self._m, a)
+        return got / total
+
+
+def classify_trips(
+    scheduled: pl.DataFrame,
+    observations: pl.DataFrame,
+    canceled: pl.DataFrame,
+    captured: CapturedMinutes,
+    t: Thresholds,
+) -> pl.DataFrame:
+    df = (
+        scheduled.select(
+            "service_date", "trip_id", "route_id", "direction_id", "service_id", "start_utc", "end_utc", "stop_count"
+        )
+        .join(observations, on="trip_id", how="left")
+        .join(canceled, on="trip_id", how="left")
+        .with_columns(
+            n_reports=pl.col("n_reports").fill_null(0),
+            n_vehicles=pl.col("n_vehicles").fill_null(0),
+            canceled_in_feed=pl.col("canceled_first_seen_utc").is_not_null(),
+            collector_coverage=pl.struct("start_utc", "end_utc").map_elements(
+                lambda r: round(captured.share(r["start_utc"], r["end_utc"]), 4), return_dtype=pl.Float64
+            ),
+        )
+    )
+    progressed = (pl.col("stop_sequence_advance").fill_null(0) >= t.min_stop_sequence_advance) | (
+        pl.col("straight_line_m").fill_null(0) >= t.min_straight_line_m
+    )
+    observed = (pl.col("n_reports") >= t.min_reports) & progressed
+    return df.with_columns(
+        status=pl.when(observed)
+        .then(pl.lit("observed"))
+        .when(pl.col("canceled_in_feed"))
+        .then(pl.lit("canceled"))
+        .when(pl.col("collector_coverage") < t.min_trip_collector_coverage)
+        .then(pl.lit("no_data"))
+        .otherwise(pl.lit("unobserved")),
+        seen_briefly=(pl.col("n_reports") > 0) & ~observed,
+    ).sort("route_id", "start_utc", "trip_id")
+
+
+def unmatched_trip_ids(observations: pl.DataFrame, scheduled: pl.DataFrame) -> pl.DataFrame:
+    """Trips the feed reported for this service date that the selected schedule doesn't contain."""
+    return observations.join(scheduled.select("trip_id"), on="trip_id", how="anti").sort("trip_id")
+
+
+def observation_window(scheduled: pl.DataFrame) -> tuple[datetime, datetime] | None:
+    """UTC span of real-time data needed for a service date (scheduled span plus a margin)."""
+    if scheduled.is_empty():
+        return None
+    return (
+        scheduled["start_utc"].min() - timedelta(hours=1),  # type: ignore[operator]
+        scheduled["end_utc"].max() + timedelta(hours=1),  # type: ignore[operator]
+    )

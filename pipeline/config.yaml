@@ -1,0 +1,19 @@
+# Thresholds for the reliability metrics (spec §5). Every value here is listed on the methodology page.
+
+observed_trip:
+  # A scheduled trip counts as observed when the real-time feed assigns at least this many distinct
+  # position reports to it on its service date...
+  min_reports: 3
+  # ...and the vehicle made forward progress: its stop sequence advanced, or it moved at least this far
+  # in a straight line between its first and last report. Interim rule until phase 3 projects positions
+  # onto the route shape.
+  min_stop_sequence_advance: 1
+  min_straight_line_m: 200
+
+coverage:
+  # A trip that wasn't observed is reported as "no data" rather than "unobserved" when the collector
+  # captured less than this share of the minutes in its scheduled span (collector gaps, or before
+  # collection began).
+  min_trip_collector_coverage: 0.5
+  # Days whose overall collector coverage falls below this are flagged on every metric.
+  min_day_coverage: 0.9
