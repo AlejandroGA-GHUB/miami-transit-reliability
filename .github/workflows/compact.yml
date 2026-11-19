@@ -32,6 +32,7 @@ jobs:
     defaults:
       run:
         working-directory: pipeline
+        shell: bash # explicit bash runs with -eo pipefail, so `cmd | tee` fails when cmd fails
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
