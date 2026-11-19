@@ -38,9 +38,13 @@ FILES = {
 
 
 def gtfs_zip(files: dict[str, str] | None = None) -> bytes:
-    """A zip with fixed entry timestamps, so the same files always give the same bytes (and SHA-256)."""
+    """A zip with fixed entry metadata, so the same files give the same bytes (and SHA-256) at any time and on
+    any OS: ZipInfo otherwise records the current time and the creating system (0 on Windows, 3 on Unix)."""
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for name, text in (files or FILES).items():
-            z.writestr(zipfile.ZipInfo(name, date_time=(2026, 11, 1, 0, 0, 0)), text)
+            info = zipfile.ZipInfo(name, date_time=(2026, 11, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o644 << 16
+            z.writestr(info, text)
     return buf.getvalue()
