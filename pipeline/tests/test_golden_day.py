@@ -273,5 +273,5 @@ def test_run_record_counts_collector_slots_in_the_window() -> None:
     gap = int((GAP[1] - GAP[0]).total_seconds() // 60) + 1
     assert c["vehicle-positions"] == {"expected": 1271, "captured": 1271 - gap, "failed": 0}
     assert c["trip-updates"]["expected"] == 255 and c["trip-updates"]["failed"] == 0
-    # With the real collection start (Nov 17 20:39 UTC), earlier minutes aren't expected.
-    assert run(golden_store()).meta["collector"]["vehicle-positions"]["expected"] == 632
+    # With the real collection start (Nov 17 20:39 UTC), earlier minutes are neither expected nor counted.
+    assert run(golden_store()).meta["collector"]["vehicle-positions"] == {"expected": 632, "captured": 632, "failed": 0}

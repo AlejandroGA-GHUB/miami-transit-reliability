@@ -122,9 +122,10 @@ def process_service_date(
                 if window[0] <= snapshot_time(day, m.name) <= window[1]
             ]
             inputs[f"{feed}/{day}"] = len(members)
-            if feed in collector:
-                collector[feed]["captured"] += sum(m.name.endswith(".pb") for m in members)
-                collector[feed]["failed"] += sum(m.name.endswith(".err.json") for m in members)
+            if feed in collector:  # counted from collection start, like "expected"
+                counted = [m for m in members if snapshot_time(day, m.name) >= agency.collection_start]
+                collector[feed]["captured"] += sum(m.name.endswith(".pb") for m in counted)
+                collector[feed]["failed"] += sum(m.name.endswith(".err.json") for m in counted)
             df, failed = decode_members(feed, day, members)
             frames[feed].append(df)
             decode_failures += [f"{feed}/{day}/{n}" for n in failed]
