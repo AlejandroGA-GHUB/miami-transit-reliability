@@ -91,18 +91,20 @@ def _otp(df: pl.DataFrame, by: list[str]) -> pl.DataFrame:
     return j.group_by(by).agg(exprs) if by else j.select(exprs)
 
 
-def on_time_metrics(classified: pl.DataFrame) -> pl.DataFrame:
-    """Per route plus ALL / mode aggregates: judged timepoints and the share early, on time, late."""
+def on_time_metrics(classified: pl.DataFrame, min_judged: int = 1) -> pl.DataFrame:
+    """Per route plus ALL / mode aggregates: judged timepoints and the share early, on time, late.
+    Rates are null below `min_judged` timepoints; the counts are always kept."""
     per_route = _otp(classified, ["route_id"])
     agg = [_otp(classified, []).with_columns(route_id=pl.lit(SYSTEM))]
     for name, types in MODES.items():
         agg.append(_otp(classified.filter(pl.col("route_type").is_in(types)), []).with_columns(route_id=pl.lit(name)))
     out = pl.concat([*(a.select(per_route.columns) for a in agg), per_route], how="vertical_relaxed")
     n = pl.col("timepoints_judged")
+    enough = n >= max(min_judged, 1)
     return out.with_columns(
-        on_time_rate=pl.when(n > 0).then(pl.col("on_time") / n),
-        early_rate=pl.when(n > 0).then(pl.col("early") / n),
-        late_rate=pl.when(n > 0).then(pl.col("late") / n),
+        on_time_rate=pl.when(enough).then(pl.col("on_time") / n),
+        early_rate=pl.when(enough).then(pl.col("early") / n),
+        late_rate=pl.when(enough).then(pl.col("late") / n),
     )
 
 

@@ -95,7 +95,13 @@ def process_service_date(
     captured: list[datetime] = []
     for feed in frames:
         for day in _utc_days(*window):
-            members = load_day_members(store, agency.key, feed, day)
+            # Only snapshots inside the observation window: a day still being collected (or one compacted
+            # later) must not change what the run reads or records.
+            members = [
+                m
+                for m in load_day_members(store, agency.key, feed, day)
+                if window[0] <= snapshot_time(day, m.name) <= window[1]
+            ]
             inputs[f"{feed}/{day}"] = len(members)
             df, failed = decode_members(feed, day, members)
             frames[feed].append(df)
@@ -118,7 +124,9 @@ def process_service_date(
     origin = service_day_origin(service_date, agency.timezone)
     raw_arrivals, tracks, arrival_stats = infer_arrivals(sel.feed, trips, vp, service_date, thresholds)
     classified = classify_arrivals(raw_arrivals, trips, origin, thresholds)
-    metrics = daily_route_metrics(trips).join(on_time_metrics(classified), on="route_id", how="left")
+    metrics = daily_route_metrics(trips).join(
+        on_time_metrics(classified, thresholds.on_time_min_timepoints_for_rate), on="route_id", how="left"
+    )
     headways = headway_metrics(sel.feed, trips, classified, minutes, origin, thresholds)
     arrivals = classified.select(
         "trip_id", "route_id", "direction_id", "vehicle_id", "stop_sequence", "stop_id", "timepoint",

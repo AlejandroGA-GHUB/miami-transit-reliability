@@ -62,6 +62,7 @@ scope:
     - OPALCKA   # Opa-locka
     - PALPNR    # Palmetto Bay
     - SUNNYOR   # Sunny Isles Beach
+    - SUNNYBL   # added 2026-11-19: 8 judged trips, 0 observed on the first full day (Nov 18)
     - SWTWTA    # Sweetwater
     - SWTWTB
     - MIA       # MIA Mover (airport people mover, route_type 0)
@@ -87,6 +88,9 @@ on_time:
   # spread 59 s) yet up to 32 min across trips: the feed's trip labels don't follow the timetable for those
   # modes, so they are measured by headways.
   route_types: ["3"]
+  # Rates from fewer judged timepoints are left blank (counts stay): CGABLE showed "100%" from 1 sample on
+  # Nov 18, because its schedule has timepoints only at its first and last stops.
+  min_timepoints_for_rate: 20
 
 headways:
   # A route direction is "frequent" when its median scheduled headway at timepoints between 7 AM and 7 PM

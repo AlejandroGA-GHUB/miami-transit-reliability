@@ -112,7 +112,7 @@ def golden_store() -> MemoryStore:
     return s
 
 
-THRESHOLDS = Thresholds(not_in_realtime_feed=frozenset({"TROLLEY"}))
+THRESHOLDS = Thresholds(not_in_realtime_feed=frozenset({"TROLLEY"}), on_time_min_timepoints_for_rate=1)
 
 
 def run(store: MemoryStore):
@@ -177,6 +177,17 @@ def test_golden_day_arrivals_and_on_time() -> None:
     assert m["R1"]["on_time_rate"] == 1 / 3
 
 
+def test_on_time_rates_need_enough_judged_timepoints() -> None:
+    from dataclasses import replace
+
+    out = process_service_date(
+        golden_store(), AGENCIES["miami"], D, replace(THRESHOLDS, on_time_min_timepoints_for_rate=4), NOW
+    )
+    m = {r["route_id"]: r for r in out.metrics.iter_rows(named=True)}
+    assert m["R1"]["timepoints_judged"] == 3 and m["R1"]["on_time_rate"] is None  # counts kept, rate blank
+    assert m["R3"]["timepoints_judged"] == 10 and m["R3"]["on_time_rate"] == 8 / 10
+
+
 def test_golden_day_headways_on_the_frequent_route() -> None:
     headways = run(golden_store()).headways
     assert headways.height == 1  # R1 runs hourly: not frequent
@@ -220,6 +231,14 @@ def test_golden_day_gives_the_same_answer_after_compaction(tmp_path) -> None:
     assert not any(k.startswith("raw/") for k in raw_store.objects)
     after = write_outputs(run(raw_store), tmp_path / "archived")
     assert before == after
+
+
+def test_snapshots_collected_after_the_window_change_nothing(tmp_path) -> None:
+    store = golden_store()
+    before = write_outputs(run(store), tmp_path / "a")
+    late = datetime(2026, 11, 18, 9, 30, tzinfo=UTC)  # after the window (last trip 06:10 UTC + 1 h)
+    store.objects[f"raw/miami/vehicle-positions/{late:%Y-%m-%d}/{late:%H%M%S}.pb"] = StoredObject(vp_snapshot(late, 0))
+    assert write_outputs(run(store), tmp_path / "b") == before
 
 
 def test_refuses_a_day_whose_data_is_not_final() -> None:

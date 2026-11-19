@@ -29,6 +29,7 @@ class Thresholds:
     on_time_early_s: int = 60
     on_time_late_s: int = 300
     on_time_route_types: frozenset[str] = frozenset({"3"})
+    on_time_min_timepoints_for_rate: int = 20
     # Headways (spec §5)
     frequent_max_headway_s: int = 900
     frequent_window_start_s: int = 7 * 3600
@@ -64,6 +65,7 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         on_time_early_s=int(otp.get("early_s", d.on_time_early_s)),
         on_time_late_s=int(otp.get("late_s", d.on_time_late_s)),
         on_time_route_types=frozenset(str(x) for x in otp.get("route_types", sorted(d.on_time_route_types))),
+        on_time_min_timepoints_for_rate=int(otp.get("min_timepoints_for_rate", d.on_time_min_timepoints_for_rate)),
         frequent_max_headway_s=int(hw.get("frequent_max_headway_s", d.frequent_max_headway_s)),
         frequent_window_start_s=int(hw.get("frequent_window_start_s", d.frequent_window_start_s)),
         frequent_window_end_s=int(hw.get("frequent_window_end_s", d.frequent_window_end_s)),
