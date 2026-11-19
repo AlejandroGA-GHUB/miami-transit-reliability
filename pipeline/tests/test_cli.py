@@ -18,3 +18,10 @@ def test_compact_reports_nothing_pending_per_feed(monkeypatch, capsys) -> None:
         ("trip-updates", "nothing-pending"),
     ]
     assert f"raw/miami/vehicle-positions/{today}/000000.pb" in store.objects
+
+
+def test_site_data_exits_3_when_nothing_is_published(monkeypatch, capsys, tmp_path) -> None:
+    monkeypatch.setattr("transit_pipeline.storage.r2_store_from_env", lambda: MemoryStore())
+    assert cli.main(["site-data", "--out", str(tmp_path)]) == cli.NOTHING_PUBLISHED
+    assert json.loads(capsys.readouterr().out)["status"] == "nothing-published"
+    assert not any(tmp_path.iterdir())

@@ -12,6 +12,7 @@ from .compact import FEEDS, compact_day, pending_days
 from .static_gtfs import DEFAULT_STATIC_URL
 
 DEFAULT_AGENCY = "miami"
+NOTHING_PUBLISHED = 3  # site-data exit code when processed/ is empty
 
 
 def _load_env_file(path: str | None) -> None:
@@ -201,7 +202,11 @@ def cmd_site_data(args: argparse.Namespace) -> int:
 
     agency = get_agency(args.agency)
     store = DirStore(args.from_dir, strip="processed/") if args.from_dir else r2_store_from_env()
-    processed = load_processed(store, agency.key)
+    try:
+        processed = load_processed(store, agency.key)
+    except LookupError as e:  # nothing published yet: a distinct exit code lets the deploy skip, not fail
+        print(json.dumps({"status": "nothing-published", "reason": str(e)}), flush=True)
+        return NOTHING_PUBLISHED
     sizes = write_site_data(build_site_data(processed, agency.timezone), Path(args.out), agency.key)
     print(
         json.dumps(
