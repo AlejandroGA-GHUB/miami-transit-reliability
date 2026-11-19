@@ -261,3 +261,17 @@ def test_stored_arrivals_keep_every_stop_to_the_second(tmp_path) -> None:
     # delay = departure - scheduled, recomputed from the stored columns: 480 s late + 13.5 s, to the second.
     assert abs((t7["departure_utc"] - t7["scheduled_event_utc"]).total_seconds() - (480 + STOP_RADIUS_S)) <= 1
     assert t7["otp_class"] == "late"
+
+
+def test_run_record_counts_collector_slots_in_the_window() -> None:
+    from dataclasses import replace
+
+    early = replace(AGENCIES["miami"], collection_start=datetime(2026, 11, 1, tzinfo=UTC))
+    c = process_service_date(golden_store(), early, D, THRESHOLDS, NOW).meta["collector"]
+    # Window 10:00 UTC Nov 17 - 07:10 UTC Nov 18 (first trip 06:00 EST - 1 h; last 25:10 EST + 1 h): 1,271
+    # minutes. The fixture skips the GAP minutes; trip updates are every 5 minutes.
+    gap = int((GAP[1] - GAP[0]).total_seconds() // 60) + 1
+    assert c["vehicle-positions"] == {"expected": 1271, "captured": 1271 - gap, "failed": 0}
+    assert c["trip-updates"]["expected"] == 255 and c["trip-updates"]["failed"] == 0
+    # With the real collection start (Nov 17 20:39 UTC), earlier minutes aren't expected.
+    assert run(golden_store()).meta["collector"]["vehicle-positions"]["expected"] == 632

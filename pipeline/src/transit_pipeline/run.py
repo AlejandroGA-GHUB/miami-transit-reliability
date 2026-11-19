@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import io
 import json
@@ -60,7 +61,17 @@ def _utc_days(start: datetime, end: datetime) -> list[str]:
     return days
 
 
+def expected_slots(start: datetime, end: datetime, every_minutes: int, collection_start: datetime) -> int:
+    """Collector runs scheduled in [start, end]: minutes divisible by `every_minutes`, from collection start."""
+    a = max(start, collection_start)
+    first = -(-int(a.timestamp()) // 60 // every_minutes) * every_minutes  # ceil to the feed's cadence
+    last = int(end.timestamp()) // 60 // every_minutes * every_minutes
+    return max(0, (last - first) // every_minutes + 1)
+
+
+@functools.cache
 def pipeline_version() -> str:
+    """The code's git SHA, looked up once per process so every run in it records the same value."""
     if os.environ.get("GITHUB_SHA"):
         return os.environ["GITHUB_SHA"]
     try:
@@ -93,6 +104,14 @@ def process_service_date(
     inputs: dict[str, int] = {}
     decode_failures: list[str] = []
     captured: list[datetime] = []
+    collector = {
+        f.name: {
+            "expected": expected_slots(*window, f.every_minutes, agency.collection_start),
+            "captured": 0,
+            "failed": 0,
+        }
+        for f in agency.feeds
+    }
     for feed in frames:
         for day in _utc_days(*window):
             # Only snapshots inside the observation window: a day still being collected (or one compacted
@@ -103,6 +122,9 @@ def process_service_date(
                 if window[0] <= snapshot_time(day, m.name) <= window[1]
             ]
             inputs[f"{feed}/{day}"] = len(members)
+            if feed in collector:
+                collector[feed]["captured"] += sum(m.name.endswith(".pb") for m in members)
+                collector[feed]["failed"] += sum(m.name.endswith(".err.json") for m in members)
             df, failed = decode_members(feed, day, members)
             frames[feed].append(df)
             decode_failures += [f"{feed}/{day}/{n}" for n in failed]
@@ -144,6 +166,8 @@ def process_service_date(
         "schedule": {"key": sel.version.key, "sha256": sel.sha256, "selection": sel.reason},
         "observation_window_utc": [w.isoformat() for w in window],
         "input_snapshots": inputs,
+        # Collector runs in the observation window: scheduled, stored, and fetches that failed (spec §9.1).
+        "collector": collector,
         "decode_failures": decode_failures,
         "scheduled_trips": trips.height,
         "status_counts": dict(sorted(trips.group_by("status").len().iter_rows())),
