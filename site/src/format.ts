@@ -1,0 +1,100 @@
+import type { Mode } from "./types";
+
+export const SITE_NAME = "Miami-Dade Transit Reliability Tracker";
+const DASH = "–";
+
+export const MODE_LABEL: Record<Mode, string> = {
+  bus: "Bus",
+  rail: "Metrorail",
+  mover: "Metromover",
+  other: "Other",
+};
+
+/** 0.0669 -> "6.7%"; null -> "–". */
+export function pct(x: number | null | undefined, digits = 1): string {
+  if (x === null || x === undefined || Number.isNaN(x)) return DASH;
+  return `${(x * 100).toFixed(digits)}%`;
+}
+
+/** 7721 -> "7,721". */
+export function count(n: number | null | undefined): string {
+  if (n === null || n === undefined) return DASH;
+  return n.toLocaleString("en-US");
+}
+
+/** 175 -> "2 min 55 s"; 47.4 -> "47 s"; negative values keep their sign. */
+export function duration(s: number | null | undefined): string {
+  if (s === null || s === undefined || Number.isNaN(s)) return DASH;
+  const sign = s < 0 ? "−" : "";
+  const total = Math.round(Math.abs(s));
+  const m = Math.floor(total / 60);
+  const sec = total % 60;
+  if (m === 0) return `${sign}${sec} s`;
+  return sec === 0 ? `${sign}${m} min` : `${sign}${m} min ${sec} s`;
+}
+
+/** Signed delay: 93.9 -> "+1 min 34 s". */
+export function delay(s: number | null | undefined): string {
+  if (s === null || s === undefined || Number.isNaN(s)) return DASH;
+  return s > 0 ? `+${duration(s)}` : duration(s);
+}
+
+function parseDate(d: string): Date {
+  const [y, m, day] = d.split("-").map(Number);
+  return new Date(Date.UTC(y ?? 1970, (m ?? 1) - 1, day ?? 1));
+}
+
+/** "2026-11-18" -> "Wed, Nov 18" (service dates are calendar dates, not instants). */
+export function dateLabel(d: string, withYear = false): string {
+  return parseDate(d).toLocaleDateString("en-US", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    ...(withYear ? { year: "numeric" } : {}),
+    timeZone: "UTC",
+  });
+}
+
+/** "2026-11-18" -> "Nov 18". */
+export function shortDate(d: string): string {
+  return parseDate(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+export function rangeLabel(start: string, end: string): string {
+  return start === end ? dateLabel(end) : `${shortDate(start)} to ${shortDate(end)}`;
+}
+
+/**
+ * Local clock time of a scheduled start written with its UTC offset ("2026-11-19T01:10:00-05:00"),
+ * read without converting time zones: "1:10 AM", plus "(next day)" when it falls after the service date.
+ */
+export function localTime(iso: string, serviceDate: string): string {
+  const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})/.exec(iso);
+  if (!m) return iso;
+  const [, day, hh, mm] = m;
+  const h = Number(hh);
+  const label = `${h % 12 === 0 ? 12 : h % 12}:${mm} ${h < 12 ? "AM" : "PM"}`;
+  return day !== serviceDate ? `${label} (next day)` : label;
+}
+
+export function directionLabel(d: string | null): string {
+  return d === null ? "Unknown direction" : `Direction ${d}`;
+}
+
+/** Route keys sort naturally: 3, 9, 11, 77, 100, 2600, CGABLE, MMI. */
+export function compareRouteKeys(a: string, b: string): number {
+  return a.localeCompare(b, "en-US", { numeric: true });
+}
+
+/** Calendar arithmetic on "YYYY-MM-DD" dates. */
+export function addDays(d: string, days: number): string {
+  const t = parseDate(d);
+  t.setUTCDate(t.getUTCDate() + days);
+  return t.toISOString().slice(0, 10);
+}
+
+/** Published service dates inside the window of `days` dates ending at `latest`. */
+export function datesInWindow(dates: string[], latest: string, days: number): number {
+  const start = addDays(latest, -(days - 1));
+  return dates.filter((d) => d >= start && d <= latest).length;
+}

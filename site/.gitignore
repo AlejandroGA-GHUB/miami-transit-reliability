@@ -1,0 +1,3 @@
+dist/
+# Site data is generated before each build (transit-pipeline site-data) and never committed.
+public/data/
