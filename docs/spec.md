@@ -380,6 +380,7 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 - Processed outputs (measured on Nov 18, the first full service day): arrivals **3.5 MB/day** as stored (every stop, whole seconds; decided 2026-11-19), all other tables 0.24 MB/day: **~3.8 MB/day, ~1.37 GB/year, kept forever**.
 - Projection: ~2.9 GB (29%) after year 1, the 40% warning about 1.8 years in, and 50% about 2.6 years in. The user accepts a small paid upgrade later if the project is worth it; until then, older arrivals can be trimmed to timepoints only (0.34 MB/day).
 - Steady state before processed data: ~1.8 GB (~18% of 10 GB), under the 40% warning.
+- Site-data build (nightly): 1 LIST plus ~3 GETs per published date, plus up to 30 trips tables and the schedule zip: about 1,100 Class B a night after a year (~34k/month, 0.3%), growing about 1k/month per year of history.
 - Daily pipeline operations per date: 6 PUTs + 1 LIST (Class A); ~6 archive GETs, 1 schedule GET (a second for the independent count), 6 read-backs and ~3 HEADs (Class B). ~250 Class A and ~500 Class B per month, negligible.
 - Operations (from the design, per month): Class A ≈ 1,728 collector PUTs/day + hourly budget LIST/PUTs + compaction ≈ 56k (~6% of 1M); Class B ≈ 1,440 control-state GETs/day + compaction reads ≈ 100k (~1% of 10M).
 
@@ -402,6 +403,15 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 5. **Methodology:** definitions, thresholds, known limitations, credit to Chi Hack Night, a link to the accuracy report.
 6. **Data:** Parquet/CSV downloads, data dictionary, license for derived data (e.g. CC BY 4.0, subject to the Swiftly/county terms).
 7. **About:** what this is and isn't, an independence disclaimer (not affiliated with Miami-Dade County, DTPW or Swiftly), and contact.
+
+**Site data (as built 2026-11-19, `transit-pipeline site-data`):** built from the published `processed/` tables only, before each deploy, and baked into the Pages build (static requests are free; no public R2 bucket, so visitors never cost R2 operations). Files under `data/{agency}/`:
+- `index.json`: dates, routes (key = `route_short_name`, stable across schedule versions; long name; mode; tracked or not), thresholds and the accuracy-source note.
+- `overview.json`: system and mode summaries for the latest day, 7 and 30 days, per-route summaries for ranking (only routes with ≥ 20 judged trips are ranked), and the daily series.
+- `routes/{key}.json`: daily series, 1/7/30-day summaries, direction and time-of-day splits and the unobserved-trip list (last 30 days), and frequent-route headways.
+- `frequent.json`: daily headway, bunching, gap and excess-wait figures per frequent route-direction, plus 7-day bunching and gap rates.
+- `feed-health.json`: per date, collector coverage (from the run record), decode failures, unmatched trip IDs, routes needing review, check flags, accuracy and the schedule hash.
+
+Window figures are recomputed from summed counts (rates are never averaged across days) and always carry days with data, judged trips and judged share. Excess wait isn't combined across days (it needs per-headway sums), so it's shown per day. Same published data gives byte-identical files.
 
 **Rules:**
 - Mostly precomputed JSON for fast pages. DuckDB-WASM is optional, for ad-hoc exploration.
@@ -506,6 +516,7 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-19 | **First full service day (Nov 18, final).** 9,959 scheduled trips = independent plain-CSV count. Tracked 7,729, all judged (no collector gap hid a trip): observed 6,589, canceled 381 (all bus), unobserved 759. Unobserved rate (after excluding SUNNYBL): bus 6.7%, Metrorail 11.0%, Metromover 20.5% (MMI 33.2%, MMO 7.8%). Bus on-time 51.3% / 20.5% early / 28.1% late (19,079 timepoints; MDT window still [VERIFY]). Accuracy (same GPS, not independent): leave-one-out median 17.0 s, p90 46.7 s (n = 276,113); STOPPED_AT median −11.4 s signed, p90 79.4 s (n = 136,404). Outputs: arrivals 5.97 MB/day (~2.2 GB/yr, so its published form is a Phase 4 decision), all other tables < 0.25 MB. SUNNYBL (Sunny Isles Beach, 0 of 8 observed) added to the not-in-feed list; on-time rates need ≥ 20 judged timepoints (CGABLE showed "100%" from 1). Reproducibility re-run found the run record counted snapshots past the observation window on a day still being collected (data tables were identical); inputs are now limited to the window. |
 | 2026-11-19 | **Phase 2 closed** (Nov 18: real output, identical hashes on re-run, trip count = independent count, tests green). |
 | 2026-11-19 | **Phase 4 started: daily automation and publishing.** Arrivals are stored for every stop (user's choice over timepoints only: detail can be trimmed later, never recovered), with whole-second times and two derivable columns left out (`event_utc`, `delay_s`): 3.5 MB/day vs 6.0. `transit-pipeline daily` processes every unpublished date, runs the §12.2 checks (independent trip count, one status per trip, coverage column, ≥ 15-point day-over-day jumps in a route's unobserved rate flagged), publishes to `processed/` with verified uploads and the run record last, and is run by `daily-pipeline.yml` after each compaction. Retention moved there from compaction. Both workflows now use `shell: bash` (pipefail): before, `cmd \| tee` hid failures. User guidance on R2: stay in the free tier for now, but don't strip useful detail to save space; a small paid upgrade later is acceptable. |
+| 2026-11-19 | **Site data (Phase 4, publish site data):** `transit-pipeline site-data` builds the dashboard JSON (§14 "Site data") from `processed/` only; the nightly workflow builds it after publishing and keeps it as a 7-day workflow artifact until Phase 5 deploys it to Pages. Checked against the pipeline on Nov 18: system 7,721 judged / 751 unobserved, bus on-time 51.31%, route 77's 27 unobserved trips; 123 files, 609 KB for one day. Run records now include collector coverage (expected, captured and failed runs per feed in the observation window). Actions moved to v7 (Node 24). |
 
 ---
 

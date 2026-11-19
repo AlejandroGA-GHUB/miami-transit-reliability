@@ -150,3 +150,55 @@ def r2_store_from_env() -> S3Store:
         config=Config(retries={"max_attempts": 5, "mode": "standard"}),
     )
     return S3Store(client)
+
+
+class DirStore:
+    """Read-only Store over a local folder: key "{strip}{rel}" is the file folder/rel. Lets the site-data
+    build run from `run --out` / `daily --out` folders (strip="processed/") the same way it runs from R2."""
+
+    def __init__(self, root, strip: str = "") -> None:  # noqa: ANN001 - str or Path
+        from pathlib import Path
+
+        self._root = Path(root)
+        self._strip = strip
+
+    def _path(self, key: str):  # noqa: ANN202
+        if not key.startswith(self._strip):
+            raise KeyError(key)
+        return self._root / key[len(self._strip) :]
+
+    def list(self, prefix: str) -> list[ObjectInfo]:
+        base = self._root
+        out = []
+        for p in sorted(base.rglob("*")):
+            if p.is_file():
+                key = self._strip + p.relative_to(base).as_posix()
+                if key.startswith(prefix):
+                    out.append(ObjectInfo(key, p.stat().st_size))
+        return out
+
+    def list_prefixes(self, prefix: str) -> list[str]:
+        found = {
+            prefix + o.key[len(prefix) :].split("/", 1)[0] + "/"
+            for o in self.list(prefix)
+            if "/" in o.key[len(prefix) :]
+        }
+        return sorted(found)
+
+    def exists(self, key: str) -> bool:
+        try:
+            return self._path(key).is_file()
+        except KeyError:
+            return False
+
+    def get(self, key: str) -> StoredObject:
+        try:
+            return StoredObject(self._path(key).read_bytes())
+        except (KeyError, FileNotFoundError):
+            raise KeyError(key) from None
+
+    def put(self, key: str, obj: StoredObject) -> None:
+        raise PermissionError("DirStore is read-only")
+
+    def delete(self, keys: Iterable[str]) -> None:
+        raise PermissionError("DirStore is read-only")

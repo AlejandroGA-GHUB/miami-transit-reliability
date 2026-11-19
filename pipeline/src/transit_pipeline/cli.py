@@ -192,6 +192,32 @@ def cmd_daily(args: argparse.Namespace) -> int:
     return 1 if any(r["status"] in ("error", "check-failed") for r in results) else 0
 
 
+def cmd_site_data(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .agencies import get_agency
+    from .site_data import build_site_data, load_processed, write_site_data
+    from .storage import DirStore, r2_store_from_env
+
+    agency = get_agency(args.agency)
+    store = DirStore(args.from_dir, strip="processed/") if args.from_dir else r2_store_from_env()
+    processed = load_processed(store, agency.key)
+    sizes = write_site_data(build_site_data(processed, agency.timezone), Path(args.out), agency.key)
+    print(
+        json.dumps(
+            {
+                "dates": len(processed.dates),
+                "latest_date": processed.dates[-1],
+                "files": len(sizes),
+                "bytes": sum(sizes.values()),
+                "largest": dict(sorted(sizes.items(), key=lambda kv: -kv[1])[:5]),
+            }
+        ),
+        flush=True,
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="transit-pipeline")
     parser.add_argument("--env-file", help="load credentials from this .env file (values are never printed)")
@@ -218,6 +244,11 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--out", help="also write the outputs to this local directory")
     p.add_argument("--config", help="config YAML (default: pipeline/config.yaml)")
     p.set_defaults(func=cmd_daily)
+
+    p = sub.add_parser("site-data", help="build the dashboard JSON from the published outputs")
+    p.add_argument("--out", required=True, help="output directory (files go under OUT/{agency}/)")
+    p.add_argument("--from-dir", help="read a local `daily --out` / `run --out` folder instead of R2")
+    p.set_defaults(func=cmd_site_data)
 
     p = sub.add_parser("coverage", help="report captured/failed/missing collector slots per UTC day")
     p.add_argument("--date", action="append", help="UTC day YYYY-MM-DD (repeatable); default: yesterday and today")

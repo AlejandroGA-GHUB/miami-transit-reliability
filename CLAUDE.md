@@ -28,5 +28,6 @@ The full design and decision log are in `docs/spec.md`. Read §1 (working agreem
 - Static GTFS dedupe: `cd pipeline && transit-pipeline --env-file ../.env dedupe-static [--dry-run]`
 - Retention: `cd pipeline && transit-pipeline --env-file ../.env prune [--dry-run]` (90-day raw archives)
 - Daily run (local only): `cd pipeline && transit-pipeline --env-file ../.env run --date YYYY-MM-DD [--allow-partial]`
+- Site data (dashboard JSON from processed/): `cd pipeline && transit-pipeline --env-file ../.env site-data --out DIR [--from-dir LOCAL_OUT]`
 - Nightly job (process, check, publish to R2): `cd pipeline && transit-pipeline --env-file ../.env daily [--date YYYY-MM-DD] [--no-publish] [--out DIR]`
 - Feed probe: `node --env-file=.env scripts/probe-feeds.mjs`

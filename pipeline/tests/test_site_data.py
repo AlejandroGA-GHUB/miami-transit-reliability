@@ -1,0 +1,92 @@
+"""Site JSON built from two published golden days (Nov 17 with data, Nov 18 with none collected)."""
+
+import pytest
+from test_daily import D1, MIAMI, D, daily
+from test_golden_day import golden_store
+
+from transit_pipeline.site_data import build_site_data, dump, load_processed
+from transit_pipeline.storage import DirStore
+
+
+@pytest.fixture(scope="module")
+def published():
+    s = golden_store()
+    assert {r["status"] for r in daily(s)} == {"published"}
+    return s
+
+
+@pytest.fixture(scope="module")
+def site(published):
+    return build_site_data(load_processed(published, "miami"), MIAMI.timezone)
+
+
+def test_index_lists_dates_routes_and_thresholds(site) -> None:
+    i = site["index.json"]
+    assert i["dates"] == [str(D), str(D1)] and i["latest_date"] == str(D1)
+    routes = {r["key"]: r for r in i["routes"]}
+    assert sorted(routes) == ["1", "2", "3", "TROLLEY"]
+    assert routes["1"]["long_name"] == "One" and routes["1"]["file"] == "routes/1.json"
+    assert routes["TROLLEY"]["tracked"] is False and routes["3"]["tracked"] is True
+    assert i["thresholds"]["on_time_late_s"] == 300 and "not independent" in i["accuracy_source"]
+
+
+def test_windows_sum_counts_and_recompute_rates(site) -> None:
+    w = site["overview.json"]["windows"]
+    assert w["1d"]["start"] == w["1d"]["end"] == str(D1)
+    # Nov 18 has no collected data: every tracked trip is no_data, so nothing is judged and no rate is shown.
+    assert w["1d"]["modes"]["ALL"]["judged"] == 0 and w["1d"]["modes"]["ALL"]["unobserved_rate"] is None
+    assert w["1d"]["modes"]["ALL"]["judged_share"] == 0
+    seven = w["7d"]["modes"]["ALL"]
+    assert (w["7d"]["days_with_data"], seven["judged"], seven["unobserved"]) == (2, 10, 2)
+    assert seven["unobserved_rate"] == 0.2 and seven["on_time_rate"] == round(9 / 13, 4)
+    assert [x["key"] for x in w["7d"]["routes"]] == ["1", "2", "3"]  # TROLLEY isn't tracked
+    assert [d["service_date"] for d in site["overview.json"]["daily"]] == [str(D), str(D1)]
+
+
+def test_route_file_splits_and_lists_unobserved_trips(site) -> None:
+    r1 = site["routes/1.json"]
+    bands = {b["band"]: b["scheduled"] for b in r1["time_of_day"]}
+    # T1 06:00, T5 08:00 and T7 (morning) on both days; T2 at 24:50 counts as night.
+    assert bands["night"] == 2 and r1["time_of_day"][-1]["label"] == "10 PM and later"
+    assert [d["service_date"] for d in r1["daily"]] == [str(D), str(D1)] and r1["trip_detail_days"] == 2
+    r2 = site["routes/2.json"]
+    assert [(t["trip_id"], t["start_local"]) for t in r2["unobserved_trips"]] == [("T3", "2026-11-17T07:00:00-05:00")]
+    r3 = site["routes/3.json"]
+    assert [t["trip_id"] for t in r3["unobserved_trips"]] == ["T13"]
+    assert [(h["direction_id"], h["headways"], h["bunched"], h["gaps"]) for h in r3["headways"]] == [
+        ("0", 4, 1, 1),
+        ("0", 0, 0, 0),  # Nov 18: frequent by schedule, nothing collected
+    ]
+
+
+def test_frequent_and_feed_health(site) -> None:
+    (fd,) = site["frequent.json"]["route_directions"]
+    assert (fd["key"], fd["window_7d"]["headways"], fd["window_7d"]["bunching_rate"]) == ("3", 4, 0.25)
+    h = {x["service_date"]: x for x in site["feed-health.json"]["daily"]}
+    vp = h[str(D)]["collector"]["vehicle-positions"]
+    assert vp["expected"] == 632 and vp["failed"] == 0  # from the real collection start, Nov 17 20:39 UTC
+    assert h[str(D)]["unmatched_trip_ids"] == 1 and h[str(D)]["accuracy"]["leave_one_out"]["n"] > 0
+
+
+def test_site_data_is_byte_identical_and_reads_local_folders(published, site, tmp_path) -> None:
+    again = build_site_data(load_processed(published, "miami"), MIAMI.timezone)
+    assert all(dump(site[k]) == dump(again[k]) for k in site) and site.keys() == again.keys()
+
+    for key, obj in published.objects.items():  # mirror processed/ into a local folder
+        if key.startswith("processed/"):
+            path = tmp_path / key.removeprefix("processed/")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(obj.body)
+    local = build_site_data(load_processed(DirStore(tmp_path, strip="processed/"), "miami"), MIAMI.timezone)
+    assert dump(local["overview.json"]) == dump(site["overview.json"])
+    assert local["index.json"]["routes"][0]["long_name"] is None  # the schedule zip isn't in the folder
+
+
+def test_dir_store_is_read_only(tmp_path) -> None:
+    (tmp_path / "miami").mkdir()
+    (tmp_path / "miami" / "x.json").write_text("{}")
+    s = DirStore(tmp_path, strip="processed/")
+    assert [o.key for o in s.list("processed/miami/")] == ["processed/miami/x.json"]
+    assert s.exists("processed/miami/x.json") and not s.exists("other/x.json")
+    with pytest.raises(PermissionError):
+        s.put("processed/miami/y.json", None)
