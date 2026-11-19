@@ -245,7 +245,8 @@ gtfs/{agency}/fetched/{YYYY-MM-DDTHHmmssZ}.zip      # static GTFS copies; moved 
 gtfs/{agency}/versions/{sha256}.zip                 # one copy per distinct zip, kept forever
 gtfs/{agency}/versions.json                          # index: service range + every sighting (download time, ETag)
 gtfs/{agency}/latest.json
-processed/{agency}/... (written by the pipeline, §10)
+processed/{agency}/{table}/service_date={D}/part.parquet  # trips, daily_metrics, arrivals, headways, unmatched_trips
+processed/{agency}/runs/service_date={D}.json      # run record, written last; lists every file's SHA-256
 ```
 **As built (2026-11-17):** heartbeats are object metadata (no separate heartbeat objects), and every scheduled fetch leaves exactly one `.pb` or `.err.json`. Compaction runs daily (`.github/workflows/compact.yml`, `transit-pipeline compact`), moved up from phase 4 to keep storage flat.
 Appending to a single NDJSON file isn't possible in R2, so either write one small heartbeat object per run or put the heartbeat in object metadata. **Check the R2 operation counts against the free tier (§13).**
@@ -264,6 +265,7 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 ### 10.1 Runner
 - **Primary:** a GitHub Actions workflow (`daily-pipeline.yml`), once a day at around 06:00 ET, processing the previous service date plus any unprocessed dates. R2 credentials (an S3-compatible access key) go in repo secrets.
 - **Why Actions is OK here:** one daily build-and-publish job is within "producing and publishing the project." **Don't** use Actions as the every-minute collector; that's a terms gray area and unreliable.
+- **As built (2026-11-19):** `daily-pipeline.yml` runs when compaction finishes (the Worker starts compaction at 00:40 UTC, 7:40 PM EST), so it reads compacted archives (~6 R2 GETs per date) instead of ~1,500 raw snapshots. Yesterday's results appear in the evening, not at 6 AM; a morning run would need the Worker's last free cron trigger. Each night it processes every unpublished date from `daily.first_service_date` (oldest first, at most 7), runs the §12.2 checks, publishes to R2, applies retention and checks yesterday's collector coverage (< 90% fails the run, and GitHub emails the owner).
 - **Fallback:** the same CLI runs on the user's PC (`pipeline run --date YYYY-MM-DD`). It catches up because processing is idempotent.
 
 ### 10.2 Steps for service date D
@@ -278,7 +280,8 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 9. **Write outputs:**
    - `processed/{agency}/trips/service_date=D/part.parquet` (one row per scheduled trip: status, delays, coverage)
    - `processed/{agency}/arrivals/service_date=D/part.parquet`
-   - `processed/{agency}/daily_metrics.parquet` (append or rewrite partition)
+   - `processed/{agency}/daily_metrics/service_date=D/part.parquet`, plus `headways/` and `unmatched_trips/` the same way
+   - `processed/{agency}/runs/service_date=D.json`: the run record, uploaded last after every data file is read back and its SHA-256 verified. Retention and the pending-date search key off it.
    - `site-data/{agency}/summary/D.json` plus rolling indexes for the frontend
 10. **Record run metadata:** pipeline version (git SHA), schedule hash, input object count, output hashes.
 
@@ -374,8 +377,10 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 - Raw exists for at most ~1 day before compaction (peak ~0.27 GB; a few missed compactions add ~0.26 GB each).
 - Archives: ~486 MB/month. **Retention 90 days (decided 2026-11-18)** → ~1.45 GB steady state.
 - Static GTFS: ~8.5 MB per distinct version, kept forever.
-- Processed outputs (Phase 4): the arrivals table was 2.3 MB for a partial day; decide its published form in Phase 4 so it doesn't dominate long-run storage.
+- Processed outputs (measured on Nov 18, the first full service day): arrivals **3.5 MB/day** as stored (every stop, whole seconds; decided 2026-11-19), all other tables 0.24 MB/day: **~3.8 MB/day, ~1.37 GB/year, kept forever**.
+- Projection: ~2.9 GB (29%) after year 1, the 40% warning about 1.8 years in, and 50% about 2.6 years in. The user accepts a small paid upgrade later if the project is worth it; until then, older arrivals can be trimmed to timepoints only (0.34 MB/day).
 - Steady state before processed data: ~1.8 GB (~18% of 10 GB), under the 40% warning.
+- Daily pipeline operations per date: 6 PUTs + 1 LIST (Class A); ~6 archive GETs, 1 schedule GET (a second for the independent count), 6 read-backs and ~3 HEADs (Class B). ~250 Class A and ~500 Class B per month, negligible.
 - Operations (from the design, per month): Class A ≈ 1,728 collector PUTs/day + hourly budget LIST/PUTs + compaction ≈ 56k (~6% of 1M); Class B ≈ 1,440 control-state GETs/day + compaction reads ≈ 100k (~1% of 10M).
 
 **Ways to stay under 10 GB:** retention (§10.4), daily compaction, skipping identical snapshots (compare the feed header timestamp in the pipeline), polling trip updates less often than vehicle positions, and slower polling overnight.
@@ -499,6 +504,8 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-18 | **Initial accuracy (Nov 18, partial; same-GPS checks, not independent):** leave-one-out over ~120 s brackets: median 17.4 s, p90 47.1 s (n = 194,344). Hidden STOPPED_AT reports vs estimated arrival: median −12.0 s signed, p90 81.7 s absolute (n = 95,241). |
 | 2026-11-18 | **Phase 1 closed.** First full UTC day (Nov 18): VP 1,433/1,440 (99.51%), TU 287/288 (99.65%); raw 263.4 MB → 16.0 MB compacted (VP 8.1×, TU 22.8×). First Worker-dispatched compaction: GitHub run created 7:40:14 PM ET, 14 s after the cron. R2 at 49.9 MB (0.5%). **Raw archive retention: 90 days** (`transit-pipeline prune` in the nightly workflow; deletes only once both service dates an archive feeds are processed). |
 | 2026-11-19 | **First full service day (Nov 18, final).** 9,959 scheduled trips = independent plain-CSV count. Tracked 7,729, all judged (no collector gap hid a trip): observed 6,589, canceled 381 (all bus), unobserved 759. Unobserved rate (after excluding SUNNYBL): bus 6.7%, Metrorail 11.0%, Metromover 20.5% (MMI 33.2%, MMO 7.8%). Bus on-time 51.3% / 20.5% early / 28.1% late (19,079 timepoints; MDT window still [VERIFY]). Accuracy (same GPS, not independent): leave-one-out median 17.0 s, p90 46.7 s (n = 276,113); STOPPED_AT median −11.4 s signed, p90 79.4 s (n = 136,404). Outputs: arrivals 5.97 MB/day (~2.2 GB/yr, so its published form is a Phase 4 decision), all other tables < 0.25 MB. SUNNYBL (Sunny Isles Beach, 0 of 8 observed) added to the not-in-feed list; on-time rates need ≥ 20 judged timepoints (CGABLE showed "100%" from 1). Reproducibility re-run found the run record counted snapshots past the observation window on a day still being collected (data tables were identical); inputs are now limited to the window. |
+| 2026-11-19 | **Phase 2 closed** (Nov 18: real output, identical hashes on re-run, trip count = independent count, tests green). |
+| 2026-11-19 | **Phase 4 started: daily automation and publishing.** Arrivals are stored for every stop (user's choice over timepoints only: detail can be trimmed later, never recovered), with whole-second times and two derivable columns left out (`event_utc`, `delay_s`): 3.5 MB/day vs 6.0. `transit-pipeline daily` processes every unpublished date, runs the §12.2 checks (independent trip count, one status per trip, coverage column, ≥ 15-point day-over-day jumps in a route's unobserved rate flagged), publishes to `processed/` with verified uploads and the run record last, and is run by `daily-pipeline.yml` after each compaction. Retention moved there from compaction. Both workflows now use `shell: bash` (pipefail): before, `cmd \| tee` hid failures. User guidance on R2: stay in the free tier for now, but don't strip useful detail to save space; a small paid upgrade later is acceptable. |
 
 ---
 

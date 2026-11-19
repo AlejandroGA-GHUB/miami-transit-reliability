@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
 import yaml
@@ -82,3 +83,26 @@ def load_retention_days(path: Path | None = None) -> int:
     path = path or DEFAULT_PATH
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
     return int((raw or {}).get("retention", {}).get("raw_archive_days", 90))
+
+
+@dataclass(frozen=True)
+class DailySettings:
+    """The `daily` section: which service dates the nightly job processes and the checks it runs (spec §12.2)."""
+
+    first_service_date: date = date(2026, 11, 18)
+    max_dates_per_run: int = 7
+    jump_points: float = 0.15
+    jump_min_judged: int = 20
+
+
+def load_daily_settings(path: Path | None = None) -> DailySettings:
+    path = path or DEFAULT_PATH
+    raw = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}) or {}
+    daily, d = raw.get("daily", {}) or {}, DailySettings()
+    first = daily.get("first_service_date", d.first_service_date)
+    return DailySettings(
+        first_service_date=first if isinstance(first, date) else date.fromisoformat(str(first)),
+        max_dates_per_run=int(daily.get("max_dates_per_run", d.max_dates_per_run)),
+        jump_points=float(daily.get("unobserved_rate_jump_points", d.jump_points)),
+        jump_min_judged=int(daily.get("jump_min_judged_trips", d.jump_min_judged)),
+    )

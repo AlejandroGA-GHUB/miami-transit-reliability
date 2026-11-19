@@ -166,6 +166,32 @@ def cmd_run(args: argparse.Namespace) -> int:
     return 1 if failures else 0
 
 
+def cmd_daily(args: argparse.Namespace) -> int:
+    from datetime import date as date_cls
+    from pathlib import Path
+
+    from .agencies import get_agency
+    from .config import load_daily_settings, load_thresholds
+    from .daily import run_daily
+    from .run import utcnow
+    from .storage import r2_store_from_env
+
+    config = Path(args.config) if args.config else None
+    results = run_daily(
+        r2_store_from_env(),
+        get_agency(args.agency),
+        load_thresholds(config),
+        load_daily_settings(config),
+        utcnow(),
+        dates=[date_cls.fromisoformat(d) for d in args.date] if args.date else None,
+        publish=not args.no_publish,
+        out_dir=Path(args.out) if args.out else None,
+    )
+    for r in results:
+        print(json.dumps(r, default=str), flush=True)
+    return 1 if any(r["status"] in ("error", "check-failed") for r in results) else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="transit-pipeline")
     parser.add_argument("--env-file", help="load credentials from this .env file (values are never printed)")
@@ -185,6 +211,13 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--config", help="thresholds YAML (default: pipeline/config.yaml)")
     p.add_argument("--allow-partial", action="store_true", help="run even if the day's real-time data isn't final")
     p.set_defaults(func=cmd_run)
+
+    p = sub.add_parser("daily", help="process, check and publish every unpublished service date to R2")
+    p.add_argument("--date", action="append", help="service date YYYY-MM-DD (repeatable; re-publishes it)")
+    p.add_argument("--no-publish", action="store_true", help="process and check only; write nothing to R2")
+    p.add_argument("--out", help="also write the outputs to this local directory")
+    p.add_argument("--config", help="config YAML (default: pipeline/config.yaml)")
+    p.set_defaults(func=cmd_daily)
 
     p = sub.add_parser("coverage", help="report captured/failed/missing collector slots per UTC day")
     p.add_argument("--date", action="append", help="UTC day YYYY-MM-DD (repeatable); default: yesterday and today")

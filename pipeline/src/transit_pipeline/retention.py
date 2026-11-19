@@ -11,14 +11,16 @@ import re
 from datetime import date, datetime, timedelta
 
 from .compact import FEEDS
+from .publish import processed_key
+from .run import run_record_path
 from .storage import Store
 
 ARCHIVE_RE = re.compile(r"^archive/(?P<agency>[^/]+)/(?P<feed>[^/]+)/(?P<day>\d{4}-\d{2}-\d{2})\.tar\.zst$")
 
 
 def processed_run_key(agency: str, service_date: str) -> str:
-    """Written by the daily pipeline once it publishes a service date (phase 4)."""
-    return f"processed/{agency}/runs/service_date={service_date}.json"
+    """The run record the daily pipeline publishes last, once a service date's outputs are verified in R2."""
+    return processed_key(agency, run_record_path(service_date))
 
 
 def prune_archives(store: Store, agency: str, keep_days: int, today: date, *, dry_run: bool = False) -> list[dict]:

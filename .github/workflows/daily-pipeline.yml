@@ -1,0 +1,82 @@
+name: Daily pipeline
+
+# Processes, checks and publishes every finished service date to R2 (processed/miami/...), then applies
+# raw-archive retention. Runs after each compaction (started by the collector Worker at 00:40 UTC, 7:40 PM
+# EST, when yesterday's service day is final), so it reads compacted archives (~6 R2 reads per date).
+# Idempotent: a date stays pending until its run record is in R2, so a missed night is caught up next time.
+on:
+  workflow_run:
+    workflows: ["Compact raw snapshots"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "Service date YYYY-MM-DD to (re)process (blank = all pending dates)"
+        required: false
+      no_publish:
+        description: "Process and check only; write nothing to R2"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-pipeline
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120 # a 7-date catch-up takes ~35 min
+    defaults:
+      run:
+        working-directory: pipeline
+        shell: bash # explicit bash runs with -eo pipefail, so `cmd | tee` fails when cmd fails
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/pyproject.toml
+      - run: python -m pip install -e .
+      - name: Process, check and publish
+        id: daily
+        env:
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_NO_PUBLISH: ${{ inputs.no_publish }}
+        run: |
+          args=(daily)
+          if [ -n "$INPUT_DATE" ]; then args+=(--date "$INPUT_DATE"); fi
+          if [ "$INPUT_NO_PUBLISH" = "true" ]; then args+=(--no-publish); fi
+          transit-pipeline "${args[@]}" | tee "$RUNNER_TEMP/daily.jsonl"
+      - name: Apply retention
+        if: ${{ !inputs.no_publish }}
+        # Deletes archives older than retention.raw_archive_days once both service dates they feed are published.
+        run: transit-pipeline prune | tee "$RUNNER_TEMP/prune.jsonl"
+      - name: Check collector coverage
+        if: always()
+        # Fails the run (GitHub emails the owner) when yesterday's UTC coverage drops below 90%.
+        run: transit-pipeline coverage --date "$(date -u -d yesterday +%F)" --min-coverage 0.9 | tee "$RUNNER_TEMP/coverage.txt"
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Daily pipeline"
+            echo '```'
+            cat "$RUNNER_TEMP/daily.jsonl" 2>/dev/null || echo "no output"
+            echo '```'
+            echo "### Retention"
+            echo '```'
+            cat "$RUNNER_TEMP/prune.jsonl" 2>/dev/null || echo "skipped"
+            echo '```'
+            echo "### Collector coverage (yesterday, UTC)"
+            echo '```'
+            cat "$RUNNER_TEMP/coverage.txt" 2>/dev/null || echo "not run"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

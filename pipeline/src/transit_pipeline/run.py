@@ -168,25 +168,51 @@ def _parquet_bytes(df: pl.DataFrame) -> bytes:
     return buf.getvalue()
 
 
-def write_outputs(out: RunOutput, out_dir: Path) -> dict[str, str]:
-    """Writes Parquet + run metadata; returns {relative path: sha256}. No wall-clock values are written,
-    so re-running a date with the same inputs and code gives byte-identical files."""
+ARRIVAL_TIME_COLUMNS = ("arrival_utc", "departure_utc", "scheduled_event_utc")
+
+
+def published_arrivals(arrivals: pl.DataFrame) -> pl.DataFrame:
+    """The stored form of the arrivals table: every stop, times to the whole second, gaps and distances to the
+    whole second / meter. Interpolation error is ~17 s (median), so nothing measurable is lost. Two columns
+    are left out because they are exact functions of the others:
+    event_utc = departure_utc, or arrival_utc at a trip's last stop; delay_s = event_utc - scheduled_event_utc.
+    """
+    whole_s = [pl.col(c).dt.round("1s").dt.cast_time_unit("ms") for c in ARRIVAL_TIME_COLUMNS]
+    return arrivals.drop("event_utc", "delay_s").with_columns(
+        *whole_s,
+        *(pl.col(c).round(0).cast(pl.Int32) for c in ("arrival_gap_s", "departure_gap_s", "stop_dist_m")),
+    )
+
+
+def render_outputs(out: RunOutput) -> dict[str, bytes]:
+    """Every output file for a run, by path relative to the agency folder. The run record comes last and holds
+    the SHA-256 of every data file. No wall-clock values are written, so re-running a date with the same
+    inputs and code gives byte-identical files."""
     d = out.meta["service_date"]
     files = {
         f"trips/service_date={d}/part.parquet": _parquet_bytes(out.trips),
         f"daily_metrics/service_date={d}/part.parquet": _parquet_bytes(out.metrics),
         f"unmatched_trips/service_date={d}/part.parquet": _parquet_bytes(out.unmatched),
-        f"arrivals/service_date={d}/part.parquet": _parquet_bytes(out.arrivals),
+        f"arrivals/service_date={d}/part.parquet": _parquet_bytes(published_arrivals(out.arrivals)),
         f"headways/service_date={d}/part.parquet": _parquet_bytes(out.headways),
     }
-    hashes = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
-    meta = {**out.meta, "outputs": hashes}
-    files[f"runs/service_date={d}.json"] = (json.dumps(meta, indent=2, sort_keys=True) + "\n").encode()
+    meta = {**out.meta, "outputs": {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}}
+    files[run_record_path(d)] = (json.dumps(meta, indent=2, sort_keys=True) + "\n").encode()
+    return files
+
+
+def run_record_path(service_date: str) -> str:
+    return f"runs/service_date={service_date}.json"
+
+
+def write_outputs(out: RunOutput, out_dir: Path) -> dict[str, str]:
+    """Writes the files from `render_outputs` under out_dir/{agency}/; returns {relative path: sha256}."""
+    files = render_outputs(out)
     for rel, data in files.items():
         path = out_dir / out.meta["agency"] / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
-    return {**hashes, f"runs/service_date={d}.json": hashlib.sha256(files[f"runs/service_date={d}.json"]).hexdigest()}
+    return {rel: hashlib.sha256(data).hexdigest() for rel, data in files.items()}
 
 
 def utcnow() -> datetime:

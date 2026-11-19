@@ -112,3 +112,14 @@ retention:
   # Compacted raw archives (measured 2026-11-18: 16.0 MB per UTC day) are deleted after this many days,
   # once both service dates they feed are processed. ~1.5 GB steady state. Processed outputs are kept forever.
   raw_archive_days: 90
+
+daily:
+  # The nightly job (.github/workflows/daily-pipeline.yml) processes every unpublished service date from
+  # this one on, oldest first, at most max_dates_per_run per night (each takes ~5 min). Nov 18 was the
+  # first complete service day collected.
+  first_service_date: "2026-11-18"
+  max_dates_per_run: 7
+  # Flag (don't block) a route whose unobserved rate moved more than this many points since the previous
+  # service date, when both days judged at least this many of its trips (spec §12.2).
+  unobserved_rate_jump_points: 0.15
+  jump_min_judged_trips: 20

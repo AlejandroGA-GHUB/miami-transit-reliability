@@ -248,3 +248,16 @@ def test_refuses_a_day_whose_data_is_not_final() -> None:
 
     with pytest.raises(DataNotFinal):
         process_service_date(golden_store(), AGENCIES["miami"], D, THRESHOLDS, datetime(2026, 11, 18, 6, tzinfo=UTC))
+
+
+def test_stored_arrivals_keep_every_stop_to_the_second(tmp_path) -> None:
+    out = run(golden_store())
+    write_outputs(out, tmp_path)
+    stored = pl.read_parquet(tmp_path / "miami" / f"arrivals/service_date={D}/part.parquet")
+    assert stored.height == out.arrivals.height
+    assert "event_utc" not in stored.columns and "delay_s" not in stored.columns  # exact functions of others
+    assert stored.schema["arrival_utc"] == pl.Datetime("ms", "UTC") and stored.schema["stop_dist_m"] == pl.Int32
+    t7 = stored.filter((pl.col("trip_id") == "T7") & (pl.col("stop_id") == "B")).row(0, named=True)
+    # delay = departure - scheduled, recomputed from the stored columns: 480 s late + 13.5 s, to the second.
+    assert abs((t7["departure_utc"] - t7["scheduled_event_utc"]).total_seconds() - (480 + STOP_RADIUS_S)) <= 1
+    assert t7["otp_class"] == "late"
