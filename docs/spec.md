@@ -363,8 +363,20 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 
 **Confirm each limit on the official pages in phase 0.** Some aggregator sites contradict them.
 
-**Storage math (fill in after measuring in phase 1):**
-`daily_raw = 1440 × (VP_size + TU_size)`. Example: 100 KB a minute compressed works out to about 144 MB a day, about 4.3 GB a month, so R2's 10 GB fills in about 2 months without retention.
+**Storage math (measured 2026-11-18, first full UTC day):**
+
+| | Vehicle positions | Trip updates | Total |
+|---|---|---|---|
+| Snapshots | 1,433/1,440 every minute | 287/288 every 5 min | |
+| Raw | 55.3 MB (avg 39 KB) | 208.1 MB (avg 725 KB) | **263.4 MB/day** |
+| Compacted (tar + zstd 19) | 6.83 MB (8.1×) | 9.14 MB (22.8×) | **16.0 MB/day** |
+
+- Raw exists for at most ~1 day before compaction (peak ~0.27 GB; a few missed compactions add ~0.26 GB each).
+- Archives: ~486 MB/month. **Retention 90 days (decided 2026-11-18)** → ~1.45 GB steady state.
+- Static GTFS: ~8.5 MB per distinct version, kept forever.
+- Processed outputs (Phase 4): the arrivals table was 2.3 MB for a partial day; decide its published form in Phase 4 so it doesn't dominate long-run storage.
+- Steady state before processed data: ~1.8 GB (~18% of 10 GB), under the 40% warning.
+- Operations (from the design, per month): Class A ≈ 1,728 collector PUTs/day + hourly budget LIST/PUTs + compaction ≈ 56k (~6% of 1M); Class B ≈ 1,440 control-state GETs/day + compaction reads ≈ 100k (~1% of 10M).
 
 **Ways to stay under 10 GB:** retention (§10.4), daily compaction, skipping identical snapshots (compare the feed header timestamp in the pipeline), polling trip updates less often than vehicle positions, and slower polling overnight.
 
@@ -485,7 +497,7 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-18 | **Collector retries once** after a timeout or 5xx (4 VP timeouts at 10 s on Nov 18). Worst case 36 Swiftly requests per 15 min (limit 180); no R2 change. |
 | 2026-11-18 | **Phase 3 method fixed against real data** (Nov 18, partial day, 4,673 trips tracked). First pass gave bus on-time 47.9% with 26.5% early. Measured causes and fixes: (1) trips "leaving the first stop" >3 min early were back on schedule by the next timepoint (median −24 s): terminal repositioning, so first stops aren't judged; (2) buses arrive early at timepoints and hold: judge departures; (3) Metrorail/Metromover delays were near-constant within a trip (median spread 59 s) but spread up to 32 min across trips (53% of rail trips > 5 min "late" throughout): feed trip labels don't follow the timetable for those modes, so on-time is bus-only and rail/mover use headways; (4) Metromover inner-loop cars report as two vehicles 0–21 s apart (50% "bunching"): merge passes within 30 s for rail/mover; (5) excess wait mixed excluded spans with full schedule spans (values to −7,400 s): computed per unbroken run. After: bus on-time 51.8% / 21.2% early / 27.0% late (partial day, not for publication; MDT's window still [VERIFY]). |
 | 2026-11-18 | **Initial accuracy (Nov 18, partial; same-GPS checks, not independent):** leave-one-out over ~120 s brackets: median 17.4 s, p90 47.1 s (n = 194,344). Hidden STOPPED_AT reports vs estimated arrival: median −12.0 s signed, p90 81.7 s absolute (n = 95,241). |
-| | Measured 24h feed sizes: _pending_ |
+| 2026-11-18 | **Phase 1 closed.** First full UTC day (Nov 18): VP 1,433/1,440 (99.51%), TU 287/288 (99.65%); raw 263.4 MB → 16.0 MB compacted (VP 8.1×, TU 22.8×). First Worker-dispatched compaction: GitHub run created 7:40:14 PM ET, 14 s after the cron. R2 at 49.9 MB (0.5%). **Raw archive retention: 90 days** (`transit-pipeline prune` in the nightly workflow; deletes only once both service dates an archive feeds are processed). |
 
 ---
 

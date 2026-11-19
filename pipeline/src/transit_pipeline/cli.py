@@ -64,6 +64,20 @@ def cmd_dedupe_static(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_prune(args: argparse.Namespace) -> int:
+    from .config import load_retention_days
+    from .retention import prune_archives
+    from .storage import r2_store_from_env
+
+    keep = args.keep_days if args.keep_days is not None else load_retention_days()
+    results = prune_archives(r2_store_from_env(), args.agency, keep, datetime.now(UTC).date(), dry_run=args.dry_run)
+    if not results:
+        print(json.dumps({"status": "nothing-past-retention", "keep_days": keep}), flush=True)
+    for r in results:
+        print(json.dumps(r), flush=True)
+    return 0
+
+
 def _et(agency, day: str, hhmmss: str) -> str:
     utc = datetime.strptime(f"{day}{hhmmss}", "%Y-%m-%d%H%M%S").replace(tzinfo=UTC)
     return utc.astimezone(agency.timezone).strftime("%I:%M %p").lstrip("0")
@@ -181,6 +195,11 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("archive-static", help="store the static GTFS zip in R2 if it changed")
     p.add_argument("--url", default=DEFAULT_STATIC_URL)
     p.set_defaults(func=cmd_archive_static)
+
+    p = sub.add_parser("prune", help="delete raw archives past retention once their service dates are processed")
+    p.add_argument("--keep-days", type=int, help="default: retention.raw_archive_days in config.yaml")
+    p.add_argument("--dry-run", action="store_true", help="report what would be deleted")
+    p.set_defaults(func=cmd_prune)
 
     p = sub.add_parser("dedupe-static", help="move downloaded GTFS zips to one copy per SHA-256 and index them")
     p.add_argument("--dry-run", action="store_true", help="report what would happen without writing")

@@ -73,3 +73,10 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         coupled_window_s=float(hw.get("coupled_window_s", d.coupled_window_s)),
         headway_min_observed_share=float(hw.get("min_observed_share", d.headway_min_observed_share)),
     )
+
+
+def load_retention_days(path: Path | None = None) -> int:
+    """retention.raw_archive_days from config.yaml (decided 2026-11-18: 90)."""
+    path = path or DEFAULT_PATH
+    raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+    return int((raw or {}).get("retention", {}).get("raw_archive_days", 90))

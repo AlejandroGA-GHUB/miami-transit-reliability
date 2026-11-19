@@ -59,6 +59,14 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
         run: transit-pipeline dedupe-static | tee -a "$RUNNER_TEMP/compact.jsonl"
+      - name: Apply retention
+        if: ${{ !inputs.dry_run }}
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        # Deletes archives older than retention.raw_archive_days once their service dates are processed.
+        run: transit-pipeline prune | tee -a "$RUNNER_TEMP/compact.jsonl"
       - name: Summary
         if: always()
         run: |
