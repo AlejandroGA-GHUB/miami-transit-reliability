@@ -8,6 +8,7 @@ from pathlib import Path
 from test_daily import MIAMI, daily
 from test_golden_day import golden_store
 
+import transit_pipeline.run as run_module
 from transit_pipeline.site_data import build_site_data, dump, load_processed
 
 FIXTURE = Path(__file__).resolve().parents[2] / "site" / "src" / "fixtures" / "golden" / "miami"
@@ -19,7 +20,9 @@ def golden_site_files() -> dict[str, bytes]:
     return {rel: dump(obj) for rel, obj in build_site_data(load_processed(store, "miami"), MIAMI.timezone).items()}
 
 
-def test_site_fixture_matches_the_pipeline() -> None:
+def test_site_fixture_matches_the_pipeline(monkeypatch) -> None:
+    # Run records name the code's git SHA, which differs per commit and per checkout: pin it for the fixture.
+    monkeypatch.setattr(run_module, "pipeline_version", lambda: "golden-fixture")
     files = golden_site_files()
     if os.environ.get("REGEN_SITE_FIXTURE"):
         for rel, data in files.items():
