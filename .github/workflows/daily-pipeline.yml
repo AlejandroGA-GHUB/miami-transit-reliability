@@ -4,6 +4,7 @@ name: Daily pipeline
 # raw-archive retention. Runs after each compaction (started by the collector Worker at 00:40 UTC, 7:40 PM
 # EST, when yesterday's service day is final), so it reads compacted archives (~6 R2 reads per date).
 # Idempotent: a date stays pending until its run record is in R2, so a missed night is caught up next time.
+# When it finishes, deploy-site.yml rebuilds the dashboard from the published data.
 on:
   workflow_run:
     workflows: ["Compact raw snapshots"]
@@ -55,18 +56,6 @@ jobs:
           if [ -n "$INPUT_DATE" ]; then args+=(--date "$INPUT_DATE"); fi
           if [ "$INPUT_NO_PUBLISH" = "true" ]; then args+=(--no-publish); fi
           transit-pipeline "${args[@]}" | tee "$RUNNER_TEMP/daily.jsonl"
-      - name: Build site data
-        if: ${{ !inputs.no_publish }}
-        # Dashboard JSON from everything published so far (~3 R2 reads per date). Kept as a workflow
-        # artifact for 7 days until phase 5 deploys it to Cloudflare Pages.
-        run: transit-pipeline site-data --out "$RUNNER_TEMP/site-data" | tee "$RUNNER_TEMP/site-data.jsonl"
-      - uses: actions/upload-artifact@v7
-        if: ${{ !inputs.no_publish }}
-        with:
-          name: site-data
-          path: ${{ runner.temp }}/site-data
-          retention-days: 7
-          if-no-files-found: error
       - name: Apply retention
         if: ${{ !inputs.no_publish }}
         # Deletes archives older than retention.raw_archive_days once both service dates they feed are published.
@@ -82,10 +71,6 @@ jobs:
             echo "### Daily pipeline"
             echo '```'
             cat "$RUNNER_TEMP/daily.jsonl" 2>/dev/null || echo "no output"
-            echo '```'
-            echo "### Site data"
-            echo '```'
-            cat "$RUNNER_TEMP/site-data.jsonl" 2>/dev/null || echo "not built"
             echo '```'
             echo "### Retention"
             echo '```'
