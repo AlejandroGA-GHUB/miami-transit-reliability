@@ -82,7 +82,7 @@ export function HealthView(props: { index: SiteIndex; health: FeedHealth }) {
           <DataTable
             rows={[
               accuracyRow("Hide one position report, estimate its time from its neighbors", acc.leave_one_out),
-              accuracyRow("Estimate arrival at a stop the vehicle reported stopping at", acc.stopped_at_events),
+              accuracyRow("Estimate arrival at a stop, compared with the vehicle's first report of stopping there", acc.stopped_at_events),
             ].filter((r) => r.a && r.a.n > 0)}
             rowKey={(r) => r.name}
             columns={[
