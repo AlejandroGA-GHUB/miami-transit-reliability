@@ -1,7 +1,7 @@
-# Next Project: Miami-Dade Transit Reliability Tracker
+# Miami Transit Record: project spec
 
 > **Status:** Planned. Spec written 2026-11-15. Not started.
-> **Working name:** TBD (see §17). Use a neutral name with no county logos or branding.
+> **Name:** Miami Transit Record (chosen 2026-11-20, see §17). Use no county logos or branding.
 > **Handoff note:** This file is the complete brief for a new Claude Code session. Read all of it before writing code. Facts marked **[VERIFY]** came from research but haven't been confirmed against the live system.
 
 ---
@@ -481,7 +481,7 @@ Window figures are recomputed from summed counts (rates are never averaged acros
 
 ## 17. Name
 
-Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip Miami," "Bus Pulse MIA," "On Time or Not," "Headway Watch." Check that the name isn't taken on GitHub, and that the domain or subdomain reads well.
+**Chosen 2026-11-20: Miami Transit Record**, with the tagline "An independent daily record of Miami-Dade transit service." Neutral and not official-sounding (the About page and footer state it isn't affiliated with the county or Swiftly); "Transit" because it measures service across bus, Metrorail and Metromover, not rides; singular "Record" for one continuous account. No conflicting project, app or GitHub name found. Domain: `miamitransitrecord.com` and other extensions were unregistered on 2026-11-20; the owner will decide on a domain later (the subdomain plan from §18 is the fallback). Earlier candidates: "Ghost Trip Miami," "Bus Pulse MIA," "On Time or Not," "Headway Watch," "Miami Transit Ledger," "Miami Ride Record."
 
 ---
 
@@ -523,6 +523,7 @@ Pick in phase 0 (neutral, not suggesting it's official). Candidates: "Ghost Trip
 | 2026-11-20 | **Metromover inner loop (MMI) investigated.** Not a matching or labeling problem: start dates are right, and each MMI car that reports covers trips at the scheduled rate (~12 trip IDs per car-hour for 6-minute trips). The feed simply shows fewer cars than the schedule needs: cars reporting at once ÷ scheduled trips in progress was 0.31–0.85 by hour on Nov 18 (5–8 AM ≈ 0.4, matching 55–63% unobserved) and 0.17–0.64 on Nov 19 to 7 PM. MMO was 0.81–1.04 and 0.75–1.07. The feed can't separate cars that didn't run from cars running without reporting, so MMI's unobserved rate is published with that caveat (methodology §9), not as missed service. Possible later addition: "cars reporting vs cars scheduled" by route and hour on the Feed health page. |
 | 2026-11-20 | **MDT on-time definition: still unconfirmed.** No current DTPW document found that states the thresholds. Found: DTPW quarterly report FY2024-25 Q4, Metrobus on-time 62.2% (Sep 2025) and 63.3% FYTD vs a 78% target (definition not stated); 2002-03 Metrobus Fleet Management Plan defined on time as 0–5 min late (any early departure = early); a Miami Today opinion column (2026-11-04) says 1 min early to 5 min late and that DTPW is re-evaluating its standards for BRT; the 2025-2034 TDP progress report has no OTP definition. Our Nov 18 bus rate under each rule (departure-based, 19,079 timepoints): −1/+5 min 51.5%, 0/+5 min 39.0%, −1/+5:59 55.4%; arrival-based −1/+5 47.1%. Keep −1/+5 by departure, labeled as a common convention, and never compare with county figures. Ask DTPW directly. |
 | 2026-11-20 | **Data terms reviewed.** County open-data page: no license or developer terms for GTFS or GTFS-RT; the site disclaimer is "as is", no warranty. Swiftly's key reply: "as is", revocable, nothing on archiving or derived data. Swiftly's generic click-through API License Agreement (updated 2025-09-22), if it applies to agency keys, has broad language: no sharing Content with third parties (4(vi)), no automated download/copy (4(xi)), Swiftly owns "output" of the APIs (5), California law. It never mentions agency feeds. Decision pending: ask Swiftly (and DTPW) in writing before publishing per-trip / per-stop downloads; aggregate statistics on the site are the default. Not legal advice. |
+| 2026-11-20 | **Name chosen: Miami Transit Record** (§17). Applied to the site title, header, About page, page description, README and this spec. The repo and Pages project keep their current names. |
 
 ---
 

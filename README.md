@@ -1,4 +1,6 @@
-# Miami Transit Reliability Tracker *(working name)*
+# Miami Transit Record
+
+*An independent daily record of Miami-Dade transit service.*
 
 An open-source project that records Miami-Dade Transit's real-time vehicle data around the clock and compares it with the published schedule. It measures, per route and per day:
 
