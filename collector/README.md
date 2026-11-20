@@ -9,7 +9,7 @@ A Cloudflare Worker that stores Swiftly GTFS-RT snapshots in R2 unchanged. It do
 | `* * * * *` | Vehicle positions every minute; trip updates when minute % 5 == 0 | 1 GET (control state) + 1–2 PUTs |
 | `7 * * * *` | Budget check: sum every object's size, write `control/{agency}/state.json` | 1 LIST per 1,000 objects + 2 PUTs |
 | `15 9 * * *` | Static GTFS: conditional download, stored only if ETag/Last-Modified changed | 1 GET + 0–2 PUTs |
-| `40 0 * * *` | Start the GitHub compaction workflow (7:40 PM EST); result in `control/{agency}/dispatch.json` | 1 PUT |
+| `0 13 * * *` | Start the nightly chain (compaction, then processing and publishing) at 8 AM EST, once yesterday's service day is final; result in `control/{agency}/dispatch.json` | 1 PUT |
 
 ## R2 layout
 

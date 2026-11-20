@@ -4,11 +4,12 @@ name: Compact raw snapshots
 # then deletes the raw objects. Safe to re-run; catches up on any missed days. When it finishes,
 # daily-pipeline.yml processes and publishes the finished service dates.
 on:
-  # The collector Worker dispatches this at 00:40 UTC (7:40 PM EST), after the UTC day's last snapshot
-  # + 15 min grace. GitHub's own cron ran up to ~15 h late, so it is only the backup: it catches anything
-  # a failed dispatch missed, and reports "nothing-pending" (~1 min) otherwise.
+  # The collector Worker dispatches this at 13:00 UTC (8 AM EST, 9 AM EDT), once yesterday's service day
+  # is final (latest 12:15 UTC) and the previous UTC day is complete. GitHub's own cron ran up to ~15 h
+  # late, so it is only the backup: it catches anything a failed dispatch missed, and reports
+  # "nothing-pending" (~1 min) otherwise.
   schedule:
-    - cron: "40 6 * * *" # 06:40 UTC (1:40 AM EST): backup
+    - cron: "0 15 * * *" # 15:00 UTC (10 AM EST): backup
   workflow_dispatch:
     inputs:
       date:

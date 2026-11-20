@@ -32,8 +32,9 @@ export const STATIC_MAX_BYTES = 100_000_000;
 export const CRON_COLLECT = "* * * * *";
 export const CRON_BUDGET = "7 * * * *";
 export const CRON_STATIC = "15 9 * * *";
-/** 00:40 UTC (7:40 PM EST): the UTC day's last snapshot plus the 15-minute grace compaction waits for. */
-export const CRON_DISPATCH = "40 0 * * *";
+/** 13:00 UTC (8 AM EST, 9 AM EDT): yesterday's service day is final (latest 12:15 UTC on the current schedule,
+ * after the overnight routes), and the previous UTC day is complete for compaction. */
+export const CRON_DISPATCH = "0 13 * * *";
 
 /** Workflow the Worker starts at CRON_DISPATCH; GitHub's own schedule for it runs late by hours. */
 export const COMPACT_WORKFLOW = "compact.yml";

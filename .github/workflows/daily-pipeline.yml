@@ -1,8 +1,9 @@
 name: Daily pipeline
 
 # Processes, checks and publishes every finished service date to R2 (processed/miami/...), then applies
-# raw-archive retention. Runs after each compaction (started by the collector Worker at 00:40 UTC, 7:40 PM
-# EST, when yesterday's service day is final), so it reads compacted archives (~6 R2 reads per date).
+# raw-archive retention. Runs after each compaction (started by the collector Worker at 13:00 UTC, 8 AM EST,
+# once yesterday's service day is final). A date's first UTC day is compacted by then; its second is still
+# raw (until ~noon UTC), ~870 R2 reads per date.
 # Idempotent: a date stays pending until its run record is in R2, so a missed night is caught up next time.
 # When it finishes, deploy-site.yml rebuilds the dashboard from the published data.
 on:
