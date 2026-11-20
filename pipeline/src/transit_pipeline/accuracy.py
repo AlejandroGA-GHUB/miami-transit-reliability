@@ -7,9 +7,12 @@ measure the interpolation error, not GPS error or a mislabeled trip, and every p
    distance along the shape, and compare with the real report time. The neighbours are ~2 minutes apart,
    twice the normal spacing, so this overstates the error of estimates made from all reports. Brackets
    longer than twice `max_interp_gap_s` (vehicles that went silent) are left out.
-2. Stop events: for each report the feed marks STOPPED_AT a stop, hide it, estimate the arrival at that
-   stop from the rest of the track, and compare. The vehicle was at the stop at the report time, which is
-   at or after its true arrival, so a negative error of up to the dwell time is expected.
+2. Stop events: for each stop visit the feed marks STOPPED_AT, hide the first such report, estimate the
+   arrival at that stop from the rest of the track, and compare. Only fresh arrivals count: the report
+   before it must be short of the stop radius. Otherwise the report says how long the vehicle had been
+   sitting there (repeat reports during a dwell, or a vehicle that parked by the stop and only later
+   said STOPPED_AT), which is dwell time, not estimation error: on Nov 18 that put a 2-hour "error" in
+   the tail. The report comes at or after the true arrival, so a small negative median is expected.
 """
 
 from __future__ import annotations
@@ -48,11 +51,17 @@ def stop_event_errors(tracks: list[TripTrack], th: Thresholds) -> tuple[np.ndarr
         if not tt.stopped_at:
             continue
         targets = tt.stop_dist - th.stop_radius_m  # arrival: entering the stop radius
+        t, a = tt.track.t, tt.track.a
+        first: dict[int, int] = {}  # stop index -> earliest STOPPED_AT report time
         for ts, idx in tt.stopped_at:
-            if idx == 0:  # vehicles lay over at the first stop; there is no arrival to estimate
+            if idx > 0:  # vehicles lay over at the first stop; there is no arrival to estimate
+                first[idx] = min(first.get(idx, ts), ts)
+        for idx, ts in sorted(first.items()):
+            k = int(np.searchsorted(t, ts))
+            if k == 0 or a[k - 1] >= targets[idx]:  # not a fresh arrival: already at the stop before
                 continue
-            keep = tt.track.t != ts
-            est, gap = crossing_times(Track(tt.track.t[keep], tt.track.a[keep]), targets[idx : idx + 1])
+            keep = t != ts
+            est, gap = crossing_times(Track(t[keep], a[keep]), targets[idx : idx + 1])
             if not np.isnan(est[0]) and gap[0] <= th.max_interp_gap_s:
                 errors.append(est[0] - ts)
                 brackets.append(gap[0])
