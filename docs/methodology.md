@@ -158,8 +158,12 @@ Each night, every unpublished final date is processed and checked before anythin
 
 - Everything depends on the public feed as published, which may differ from the county's internal data.
 - Unobserved isn't the same as "didn't run" (section 3).
-- Metromover tracking looks incomplete, especially on the inner loop, where many scheduled trips never
-  appear. Frequent-route rows where that happens are flagged as low coverage.
+- Metromover inner loop (MMI): the feed often shows fewer cars than the schedule needs. On Nov 18–19,
+  cars reporting at once were 0.17–0.85 of the cars the schedule had in service, varying by hour and by
+  day; the outer loop (MMO) was mostly 0.8–1.07. The cars that do report cover trips at the scheduled
+  rate, so the missing trips are cars absent from the feed. The feed can't tell a car that didn't run from
+  one that ran without reporting, so MMI's unobserved rate mostly measures feed coverage. Its headway rows
+  are flagged as low coverage.
 - Stop times are estimated from reports about a minute apart. Accuracy is measured against the same GPS
   (section 7).
 - On-time uses a common US window, not a confirmed county definition (section 5).
