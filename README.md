@@ -7,20 +7,38 @@ An open-source project that records Miami-Dade Transit's real-time vehicle data 
 - **Headway reliability** on frequent routes (gaps, bunching, excess wait)
 - **Feed health:** how complete and consistent the real-time data is
 
-> **Status:** early development. No published numbers yet. Every figure this project publishes will come from measured runs and will show its data coverage.
+> **Status:** collecting since 2026-11-17 and processing every night; the dashboard is deployed but unlisted while the first weeks of data are checked. No figures are published yet. Every figure this project publishes comes from measured runs and shows its data coverage.
 
 > **Independence:** not affiliated with Miami-Dade County, DTPW or Swiftly.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+  feed["Swiftly GTFS-RT<br/>vehicle positions, trip updates"] -->|every minute| worker
+  gtfs["County GTFS schedule"] -->|daily| worker
+  subgraph cf["Cloudflare free tier"]
+    worker["collector/<br/>Worker (cron)"] -->|raw snapshots| r2[("R2 bucket")]
+    pages["site/<br/>Pages"]
+  end
+  worker -->|7:40 PM ET: start| gha
+  subgraph gha["GitHub Actions (nightly)"]
+    compact["compact.yml<br/>raw → daily archives"] --> daily["daily-pipeline.yml<br/>process, check, publish"] --> deploy["deploy-site.yml<br/>site data + build"]
+  end
+  r2 <--> compact
+  r2 <--> daily
+  r2 --> deploy
+  deploy --> pages
+```
+
 | Part | Tech | Role |
 |---|---|---|
-| `collector/` | TypeScript, Cloudflare Worker + R2 | Fetches GTFS-RT snapshots every minute and stores them unchanged |
-| `pipeline/` | Python (DuckDB, Polars) | Daily, idempotent processing: schedule matching, metrics, Parquet output |
-| `site/` | React + Vite, Cloudflare Pages | Static dashboard and open data downloads |
-| `docs/` | Markdown | Spec, methodology, data dictionary, accuracy report |
+| `collector/` | TypeScript, Cloudflare Worker + R2 | Saves GTFS-RT snapshots unchanged (vehicle positions every minute, trip updates every 5), archives the static schedule daily, checks R2 usage hourly, and starts the nightly chain |
+| `pipeline/` | Python (Polars, NumPy) | Per service day, reproducible: schedule version selection, trip matching, stop-time estimates, metrics, checks, Parquet output |
+| `site/` | React + Vite, Cloudflare Pages | Static dashboard built from the published data each night |
+| `docs/` | Markdown | [Spec and decision log](docs/spec.md), [methodology](docs/methodology.md), [data dictionary](docs/data-dictionary.md) |
 
-See [`docs/spec.md`](docs/spec.md) for the full design.
+Everything runs on free tiers (Cloudflare Workers, R2 and Pages; GitHub Actions). Raw snapshots are kept for 90 days as compressed daily archives; processed tables are kept indefinitely.
 
 ## Development
 
@@ -60,6 +78,10 @@ Check the live feeds (needs `SWIFTLY_API_KEY` in `.env`; makes 2 API requests):
 ```sh
 node --env-file=.env scripts/probe-feeds.mjs
 ```
+
+## How the numbers are made
+
+[`docs/methodology.md`](docs/methodology.md) has the exact rules and thresholds; [`docs/data-dictionary.md`](docs/data-dictionary.md) describes every published column. In short: a trip is *observed* when the feed shows it making progress, *canceled* when the feed says so, and *unobserved* otherwise. Unobserved means it didn't appear in the public feed, which isn't proof it didn't run. Stop times are estimated from positions about a minute apart, and their accuracy is checked daily against the vehicles' own reports (not independent field observations).
 
 ## Credits
 
