@@ -26,7 +26,7 @@ for each choice, with the measurements behind them, are in the decision log (spe
   (e.g. `25:10:00`) belong to the previous service date.
 - A day's real-time data is read from 1 hour before its first scheduled departure to 1 hour after its last
   scheduled arrival (the observation window). Real-time reports count for a service date only when their
-  `start_date` is that date.
+  `start_date` is that date (a cancellation without a `start_date` counts too).
 - A day is processed only once it is final: the window has ended, the hour holding its last snapshot is
   over, and the collector's 15-minute grace period has passed.
 
@@ -142,10 +142,11 @@ Each night, every unpublished final date is processed and checked before anythin
 
 - **Errors** (block publishing): the scheduled trip count must equal an independent count from the
   schedule's text files, made without the pipeline's GTFS code. Also: no trip ID twice, no unknown status,
-  and the judged share column present.
+  the judged share column present, and a system-wide row in the daily metrics.
 - **Flags** (published, listed for review): a route whose unobserved rate moved by more than
   `unobserved_rate_jump_points` from the previous day (both days with at least `jump_min_judged_trips`
-  judged trips), and routes with judged trips but no observed ones.
+  judged trips). The run record also lists routes with judged trips but none observed
+  (`routes_needing_review`).
 - **Collector coverage.** The nightly job fails visibly when the previous UTC day's coverage is under
   `min_day_coverage`.
 - **Publishing.** Each uploaded file is read back and its SHA-256 compared before the run record, which
