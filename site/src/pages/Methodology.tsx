@@ -114,8 +114,10 @@ export function MethodologyView(props: { index: SiteIndex }) {
         <ul>
           <li>Unobserved is not the same as "didn't run" (see above).</li>
           <li>
-            Metromover tracking looks incomplete, especially on the inner loop: many scheduled trips are never reported.
-            Frequent routes where that happens are flagged as low coverage.
+            The real-time feed often shows fewer Metromover inner-loop cars than its schedule needs, and the cars that do
+            report cover their trips. The feed can't tell a car that didn't run from one that ran without reporting, so
+            the inner loop's unobserved rate mostly measures feed coverage. Frequent routes where that happens are flagged
+            as low coverage.
           </li>
           <li>Collector outages and feed problems reduce coverage; affected trips are marked "no data".</li>
           <li>Everything here depends on the public feed as published; it may differ from the county's internal data.</li>
