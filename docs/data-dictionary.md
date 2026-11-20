@@ -133,6 +133,10 @@ Two values are left out because they follow exactly from the others:
 - `delay_s` = `event_utc − scheduled_event_utc`, in seconds (positive = late). `early` is a delay below
   `−on_time_early_s`; `late` is above `on_time_late_s`.
 
+`otp_class` and the daily on-time counts are computed before times are rounded to whole seconds.
+Recomputing the class from the stored times gives a different answer for events within half a second of
+a boundary (28 of 19,079 judged timepoints on 2026-11-18). Use `otp_class` to match the published rates.
+
 ## headways
 
 One row per route and direction whose scheduled headway is `frequent_max_headway_s` or better between
