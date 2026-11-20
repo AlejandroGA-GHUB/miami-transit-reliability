@@ -23,7 +23,7 @@ flowchart LR
     worker["collector/<br/>Worker (cron)"] -->|raw snapshots| r2[("R2 bucket")]
     pages["site/<br/>Pages"]
   end
-  worker -->|7:40 PM ET: start| gha
+  worker -->|8 AM ET: start| gha
   subgraph gha["GitHub Actions (nightly)"]
     compact["compact.yml<br/>raw → daily archives"] --> daily["daily-pipeline.yml<br/>process, check, publish"] --> deploy["deploy-site.yml<br/>site data + build"]
   end
