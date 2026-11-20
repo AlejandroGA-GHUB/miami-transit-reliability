@@ -8,8 +8,8 @@ export function AboutView() {
       </div>
       <section className="card">
         <p>
-          {SITE_NAME} is an independent project. It compares Miami-Dade's published transit schedule with the public
-          real-time feed, every day, to show how much scheduled service appears in that feed, how close buses run to the
+          {SITE_NAME} is an independent daily record of Miami-Dade transit service. Every day it compares the county's
+          published schedule with the public real-time feed to show how much scheduled service appears in that feed, how close buses run to the
           timetable, and how evenly frequent routes are spaced.
         </p>
         <p>

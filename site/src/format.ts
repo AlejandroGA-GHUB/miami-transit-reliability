@@ -1,6 +1,6 @@
 import type { Mode } from "./types";
 
-export const SITE_NAME = "Miami-Dade Transit Reliability Tracker";
+export const SITE_NAME = "Miami Transit Record";
 const DASH = "–";
 
 export const MODE_LABEL: Record<Mode, string> = {
