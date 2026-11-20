@@ -1,0 +1,170 @@
+# Methodology
+
+How every published number is made. Thresholds are referred to by their names in `pipeline/config.yaml`.
+The values in effect for a day are copied into that day's run record (`thresholds`), so a past day can
+always be read with the rules that made it. Column definitions are in `data-dictionary.md`; the reasons
+for each choice, with the measurements behind them, are in the decision log (spec §18).
+
+## 1. Inputs
+
+- **Real-time feed.** Miami-Dade's GTFS-Realtime feed, served by Swiftly. A Cloudflare Worker saves
+  vehicle positions every minute and trip updates every 5 minutes, unchanged, as protobuf snapshots. A
+  failed fetch is retried once and then logged as a failure, so a missed minute is distinguishable from
+  a minute nobody tried to collect.
+- **Schedule.** The county's GTFS zip, archived every day. Identical downloads are stored once, and each
+  download is recorded as a sighting of that version.
+- **Schedule version for a day.** Among the versions first seen by the end of the service date that have
+  service on it, the most recently seen one (`published-by-date`). A new schedule therefore applies from
+  its first service date, even while an older version still lists overlapping service. If no version seen
+  by then covers the date, the newest covering version is used and the run record says
+  `fallback-published-later`. This follows Chi Hack Night's Ghost Buses project.
+
+## 2. Service days and time
+
+- A service day's trips come from the GTFS calendar for that date. GTFS times are seconds from "noon minus
+  12 hours" local time, which is midnight except on daylight-saving change days. Trips after midnight
+  (e.g. `25:10:00`) belong to the previous service date.
+- A day's real-time data is read from 1 hour before its first scheduled departure to 1 hour after its last
+  scheduled arrival (the observation window). Real-time reports count for a service date only when their
+  `start_date` is that date.
+- A day is processed only once it is final: the window has ended, the hour holding its last snapshot is
+  over, and the collector's 15-minute grace period has passed.
+
+## 3. Trip status
+
+Every scheduled trip gets exactly one status. They're checked in this order:
+
+1. **Not tracked**: the route isn't in the real-time feed at all (`not_in_realtime_feed`: mostly city-run
+   trolleys and circulators), and the trip wasn't observed. Left out of every rate.
+2. **Observed**: the feed has at least `min_reports` distinct position reports for the trip, and the
+   vehicle made progress: its reported stop sequence advanced by at least `min_stop_sequence_advance`, or
+   its first and last positions are at least `min_straight_line_m` apart. A report repeated in later
+   snapshots counts once.
+3. **Canceled**: trip updates marked the trip `CANCELED` at some point. Being observed overrides this.
+4. **No data**: the collector captured less than `min_trip_collector_coverage` of the minutes in the
+   trip's scheduled span. Left out of every rate rather than counted as unobserved.
+5. **Unobserved**: anything else.
+
+**Unobserved isn't "didn't run".** A vehicle with a broken GPS unit, logged into the wrong trip, or not
+logged in at all looks the same. The measure is "scheduled service that didn't appear in the public feed",
+which is what a rider using a real-time app experiences.
+
+**Rates**
+
+- judged = scheduled − no data − not tracked
+- unobserved rate = unobserved ÷ judged (canceled and observed rates the same way)
+- judged share = judged ÷ (scheduled − not tracked): how much of the tracked schedule a number speaks
+  for. Periods under `min_day_coverage` are labeled partial data.
+- System and mode totals (`ALL`, `ALL_BUS`, `ALL_RAIL`, `ALL_MOVER`) leave not-tracked routes out
+  entirely. Buses, Metrorail and Metromover are always reported separately as well, because the feed
+  tracks them differently.
+- Over several days, rates come from summed counts, never from averaging daily rates.
+
+## 4. Estimated stop times
+
+The feed reports positions, not stop times, so stop times are estimated for each observed trip:
+
+1. **Vehicle.** If several vehicles reported the trip, the one with the most reports is used.
+2. **Projection.** Each report is placed along the trip's GTFS shape. Reports more than `off_shape_m`
+   from the shape are dropped. Where the shape passes the same place twice (loops, out-and-back), the
+   vehicle's reported next stop picks the pass.
+3. **Cleaning.** Reports are kept in time order and must move forward. A step back of up to
+   `back_jitter_m` is GPS jitter and is flattened to no movement; a larger one is dropped. So is a report
+   implying a speed over `max_speed_mps`, or one with the same timestamp as the previous report.
+4. **Crossings.** The arrival at a stop is when the vehicle entered a `stop_radius_m` radius around it,
+   and the departure is when it left. Both are interpolated linearly between the report before and the
+   report after the crossing.
+5. **Gap.** Each estimate keeps the time between those two reports. Estimates with a gap over
+   `max_interp_gap_s` are published but not used in on-time or headway metrics.
+
+## 5. On time
+
+- **Buses only** (`on_time_route_types`). In the feed, Metrorail and Metromover trip labels don't follow
+  the timetable trip for trip, so those modes are measured by unobserved trips and headways instead.
+- **Timepoints only**: the stops the schedule holds buses to.
+- **Judged by departure.** A bus that leaves early is the one riders miss, and a bus that arrives early
+  and waits is on time. The last stop is judged by arrival.
+- **First stop not judged.** Buses reposition around terminals before leaving, and minute-level GPS can't
+  tell that from a departure.
+- **Classes.** Delay = estimated event − scheduled event. Early: more than `on_time_early_s` early. Late:
+  more than `on_time_late_s` late. On time: anything in between.
+- **Minimum sample.** A rate needs at least `on_time_min_timepoints_for_rate` judged timepoints. Below
+  that, only the counts are shown.
+- **Not comparable with official figures.** The window used (1 minute early to 5 minutes late) is a
+  common US convention. Miami-Dade's official on-time definition hasn't been confirmed, so these rates
+  shouldn't be compared with the county's published figures.
+
+## 6. Headways (frequent routes)
+
+- **Frequent routes.** A route and direction is frequent when its median scheduled headway between 7 AM
+  and 7 PM is `frequent_max_headway_s` or better. That median is taken per stop at timepoints, then over
+  the stops.
+- **Headways.** The time between consecutive estimated departures at the same timepoint, through the whole
+  day. Each trip's first and last stops are left out (layovers; nobody boards at the end). Metrorail and
+  Metromover cars that report within `coupled_window_s` of each other count as one train.
+- **Excluded headways.** A headway is left out when the collector missed any minute inside it, or when a
+  trip without a reliable estimate at that stop (no data, or observed without a usable estimate) was
+  scheduled within 5 minutes of it. In those cases the true headway can't be known.
+- **Bunched and gaps.** A headway is bunched when it's under `bunch_ratio` × the scheduled headway at that
+  stop around that time (the median within 30 minutes). It's a gap when it's over `gap_ratio` × that
+  scheduled headway.
+- **Excess wait.** For a rider arriving at random, the average wait is Σh² ÷ 2Σh. Excess wait is the
+  observed average wait minus the scheduled one, computed over each unbroken run of kept headways and
+  weighted by the run's length.
+- **Low coverage.** Headways describe vehicles seen in the feed, so a missing vehicle looks like a gap.
+  Rows whose observed share (observed ÷ judged trips) is under `headway_min_observed_share` are flagged as
+  low coverage. Their gaps mostly measure what the feed is missing.
+
+## 7. Accuracy of estimated stop times
+
+There are no independent field observations (owner's decision, spec §18). Two checks run every day
+against the vehicles' own reports. They measure the estimation method, not GPS error and not a vehicle
+logged into the wrong trip. **Every published accuracy figure says it isn't independent.**
+
+1. **Leave one out.** Hide each interior report of a track, estimate its time from the reports on either
+   side at its position along the shape, and compare with the real time. Only points where the vehicle
+   moved at least 50 m between the neighbors count, and only when the neighbors are at most
+   2 × `max_interp_gap_s` apart. Those neighbors are about 2 minutes apart, twice the normal spacing, so
+   this overstates the error of normal estimates.
+2. **Stop events.** For each stop visit where the vehicle reported `STOPPED_AT`, hide the first such
+   report, estimate the arrival at that stop from the rest of the track, and compare. Only fresh arrivals
+   count: the report before must still be short of the stop radius. Otherwise the comparison measures how
+   long the vehicle had already been waiting there, not the estimate. The report comes at or after the
+   true arrival, so a small negative median is expected. First stops are skipped (layovers).
+
+The figures are the median and 90th percentile of the absolute error, the maximum, the median signed
+error and the number of comparisons. They are reported per day in the run record and on the Feed health
+page.
+
+## 8. Checks before publishing
+
+Each night, every unpublished final date is processed and checked before anything is uploaded:
+
+- **Errors** (block publishing): the scheduled trip count must equal an independent count from the
+  schedule's text files, made without the pipeline's GTFS code. Also: no trip ID twice, no unknown status,
+  and the judged share column present.
+- **Flags** (published, listed for review): a route whose unobserved rate moved by more than
+  `unobserved_rate_jump_points` from the previous day (both days with at least `jump_min_judged_trips`
+  judged trips), and routes with judged trips but no observed ones.
+- **Collector coverage.** The nightly job fails visibly when the previous UTC day's coverage is under
+  `min_day_coverage`.
+- **Publishing.** Each uploaded file is read back and its SHA-256 compared before the run record, which
+  lists every file's hash, is uploaded last. A date without a run record isn't published.
+- **Reproducible.** Re-running a date with the same inputs and code gives byte-identical files. The run
+  record names the code version, the schedule version and every threshold.
+
+## 9. Known limitations
+
+- Everything depends on the public feed as published, which may differ from the county's internal data.
+- Unobserved isn't the same as "didn't run" (section 3).
+- Metromover tracking looks incomplete, especially on the inner loop, where many scheduled trips never
+  appear. Frequent-route rows where that happens are flagged as low coverage.
+- Stop times are estimated from reports about a minute apart. Accuracy is measured against the same GPS
+  (section 7).
+- On-time uses a common US window, not a confirmed county definition (section 5).
+- Collector outages reduce coverage. Affected trips are "no data", and affected headways are left out.
+
+## Credit
+
+The unobserved-trip method, including choosing the schedule version in effect each day, follows Chi Hack
+Night's [Ghost Buses](https://github.com/chihacknight/chn-ghost-buses) project in Chicago.
