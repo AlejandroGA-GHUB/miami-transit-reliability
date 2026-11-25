@@ -10,7 +10,7 @@ import os
 import platform
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -25,6 +25,7 @@ from .match import (
     CapturedMinutes,
     canceled_trip_ids,
     classify_trips,
+    leave_out_routes,
     observation_window,
     trip_observations,
     unmatched_trip_ids,
@@ -33,12 +34,15 @@ from .metrics import daily_route_metrics, routes_needing_review
 from .performance import classify_arrivals, headway_metrics, on_time_metrics
 from .realtime import decode_members, snapshot_time
 from .schedule import scheduled_trips
+from .scope import route_alerts, route_scope, select_route_list
 from .snapshots import load_day_members
 from .storage import Store
 from .versions import FeedCache, list_versions, select_version
 
 # Data for a UTC day is final once its last snapshot is in and the collector's grace period passed.
 FINAL_AFTER = timedelta(minutes=15)
+# Earlier run records read for route scope, alerts and day-type comparisons.
+HISTORY_DAYS = 14
 
 
 class DataNotFinal(RuntimeError):
@@ -53,6 +57,17 @@ class RunOutput:
     arrivals: pl.DataFrame
     headways: pl.DataFrame
     meta: dict
+    history: list[dict] = field(default_factory=list)  # earlier run records, newest first
+
+
+def load_history(store: Store, agency: str, service_date: date) -> list[dict]:
+    """Published run records of the HISTORY_DAYS dates before `service_date`, newest first."""
+    out = []
+    for i in range(1, HISTORY_DAYS + 1):
+        key = f"processed/{agency}/{run_record_path((service_date - timedelta(days=i)).isoformat())}"
+        if store.exists(key):
+            out.append(json.loads(store.get(key).body))
+    return out
 
 
 def _utc_days(start: datetime, end: datetime) -> list[str]:
@@ -111,7 +126,8 @@ def process_service_date(
     window = observation_window(scheduled)
     if window is None:
         raise LookupError(f"no trips scheduled on {service_date}")
-    final = now >= window[1].replace(minute=0, second=0, microsecond=0) + timedelta(hours=1) + FINAL_AFTER
+    final_at = window[1].replace(minute=0, second=0, microsecond=0) + timedelta(hours=1) + FINAL_AFTER
+    final = now >= final_at
     if not final and not allow_partial:
         raise DataNotFinal(f"real-time data for {service_date} is not final until after {window[1].isoformat()}")
 
@@ -154,9 +170,13 @@ def process_service_date(
 
     obs = trip_observations(vp, service_date)
     minutes = CapturedMinutes(captured)
-    trips = classify_trips(scheduled, obs, canceled_trip_ids(tu, service_date), minutes, thresholds).with_columns(
-        schedule_sha256=pl.lit(sel.sha256)
+    judged_all = classify_trips(
+        scheduled, obs, canceled_trip_ids(tu, service_date), minutes, thresholds, not_tracked_routes=frozenset()
     )
+    history = load_history(store, agency.key, service_date)
+    route_list = select_route_list(store, agency.key, final_at)
+    left_out, scope = route_scope(judged_all, route_list, thresholds, history, service_date)
+    trips = leave_out_routes(judged_all, left_out).with_columns(schedule_sha256=pl.lit(sel.sha256))
     unmatched = unmatched_trip_ids(obs, scheduled)
 
     origin = service_day_origin(service_date, agency.timezone)
@@ -190,6 +210,7 @@ def process_service_date(
         "status_counts": dict(sorted(trips.group_by("status").len().iter_rows())),
         "unmatched_trip_ids": unmatched.height,
         "routes_needing_review": routes_needing_review(metrics, thresholds.review_zero_observation_min_judged),
+        "route_scope": scope,
         "arrivals": {
             **dict(sorted(arrival_stats.items())),
             "stop_estimates": arrivals.height,
@@ -200,7 +221,8 @@ def process_service_date(
         "frequent_route_directions": headways.height,
         "accuracy": accuracy_summary(tracks, thresholds),
     }
-    return RunOutput(trips, metrics, unmatched, arrivals, headways, meta)
+    meta["alerts"] = route_alerts(meta, history, final_at)
+    return RunOutput(trips, metrics, unmatched, arrivals, headways, meta, history)
 
 
 def _parquet_bytes(df: pl.DataFrame) -> bytes:

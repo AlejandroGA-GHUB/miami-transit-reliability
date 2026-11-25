@@ -136,8 +136,9 @@ def test_routes_outside_the_realtime_feed_are_not_tracked_not_unobserved() -> No
     assert r["T1"]["status"] == "observed"
 
 
-def test_observation_beats_the_not_tracked_list() -> None:
+def test_a_not_tracked_route_is_left_out_whole_even_where_trips_report() -> None:
+    # Counting only its reporting trips would add the route's successes and none of its misses.
     t = Thresholds(not_in_realtime_feed=frozenset({"1"}))
     r = classify(vp("T1", [0, 2, 4, 6]), t=t)
-    assert r["T1"]["status"] == "observed"  # evidence the route is tracked after all
+    assert r["T1"]["status"] == "not_tracked" and r["T1"]["n_reports"] == 4
     assert r["T2"]["status"] == "not_tracked"

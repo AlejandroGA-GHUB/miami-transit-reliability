@@ -8,7 +8,7 @@ A Cloudflare Worker that stores Swiftly GTFS-RT snapshots in R2 unchanged. It do
 |---|---|---|
 | `* * * * *` | Vehicle positions every minute; trip updates when minute % 5 == 0 | 1 GET (control state) + 1–2 PUTs |
 | `7 * * * *` | Budget check: sum every object's size, write `control/{agency}/state.json` | 1 LIST per 1,000 objects + 2 PUTs |
-| `15 9 * * *` | Static GTFS: conditional download, stored only if ETag/Last-Modified changed | 1 GET + 0–2 PUTs |
+| `15 9 * * *` | Static GTFS: conditional download, stored only if ETag/Last-Modified changed. Then Swiftly's route list (`/info/{agency}/routes`, one request), stored daily | 1 GET + 0–2 PUTs, + 1 PUT |
 | `0 13 * * *` | Start the nightly chain (compaction, then processing and publishing) at 8 AM EST, once yesterday's service day is final; result in `control/{agency}/dispatch.json` | 1 PUT |
 
 ## R2 layout
@@ -21,6 +21,7 @@ control/{agency}/usage/{YYYY-MM-DD}.json             latest budget report for th
 control/{agency}/dispatch.json                       last compaction dispatch: outcome, token expiry
 gtfs/{agency}/fetched/{YYYY-MM-DDTHHmmssZ}.zip      static GTFS copies (pipeline dedupes by SHA-256)
 gtfs/{agency}/latest.json                            validators of the last stored copy
+swiftly/{agency}/routes/{YYYY-MM-DDTHHmmssZ}.json   Swiftly's route list, daily (~14 KB)
 ```
 
 Every scheduled fetch leaves exactly one object (`.pb` or `.err.json`). A missing minute means the Worker didn't run.

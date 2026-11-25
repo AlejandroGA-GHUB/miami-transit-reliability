@@ -198,6 +198,25 @@ def slug(key: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", key)
 
 
+def under_review(day: pl.DataFrame, routes: list[str]) -> dict | None:
+    """The latest day's tracked routes with no observed trips, which wait for the owner's review while counted as
+    unobserved, and the system's unobserved rate without them, so a feed gap can't pass for missing service."""
+    if not routes:
+        return None
+    rev = day.filter(pl.col("key").is_in(routes))
+    system = day.filter(pl.col("route_id") == SYSTEM)
+    if system.height != 1:
+        return None
+    judged = int(system["judged"][0]) - int(rev["judged"].sum())
+    unobserved = int(system["unobserved"][0]) - int(rev["unobserved"].sum())
+    return {
+        "service_date": day["service_date"][0],
+        "routes": sorted(routes),
+        "trips": int(rev["judged"].sum()),
+        "unobserved_rate_without": unobserved / judged if judged > 0 else None,
+    }
+
+
 def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
     """Every site file as {relative path: JSON-ready object} (dates as ISO strings, floats rounded)."""
     latest = p.runs[p.dates[-1]]
@@ -229,6 +248,7 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
     overview = {
         "latest_date": end,
         "rank_min_judged": RANK_MIN_JUDGED,
+        "under_review": under_review(m.filter(pl.col("service_date") == end), latest.get("routes_needing_review", [])),
         "windows": overview_windows,
         "daily": [
             {"service_date": d, "modes": {r["key"]: r for r in _records(g, ("service_date",))}}
@@ -345,6 +365,7 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
                 "unmatched_trip_ids": run.get("unmatched_trip_ids"),
                 "routes_needing_review": run.get("routes_needing_review", []),
                 "flags": (run.get("checks") or {}).get("flags", []),
+                "alerts": run.get("alerts", []),
                 "accuracy": run.get("accuracy"),
                 "schedule_sha256": run.get("schedule", {}).get("sha256"),
                 "pipeline_version": run.get("pipeline_version"),

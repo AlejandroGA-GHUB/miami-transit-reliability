@@ -2,10 +2,24 @@ import { useState } from "react";
 import { LineChart } from "../components/LineChart";
 import { ChartFigure, DataTable, MeterList, StatTile, WindowPicker } from "../components/ui";
 import { count, dateLabel, MODE_LABEL, pct, rangeLabel } from "../format";
-import type { AggregateKey, Overview, SiteIndex, Summary, WindowKey } from "../types";
+import type { AggregateKey, Overview, SiteIndex, Summary, UnderReview, WindowKey } from "../types";
 import { CoverageBadge, judgedDetail, MODE_AGGREGATE, MODE_COLOR, routeMap, routeTitle } from "./common";
 
 const RANKED = 8;
+
+function UnderReviewNotice(props: { review: UnderReview }) {
+  const r = props.review;
+  const list = r.routes.join(", ");
+  return (
+    <div className="notice">
+      On {dateLabel(r.service_date, true)}, {r.routes.length === 1 ? `route ${list}` : `routes ${list}`} had no trips
+      observed at all and {r.routes.length === 1 ? "is" : "are"} under review: the feed may not carry{" "}
+      {r.routes.length === 1 ? "it" : "them"}, or the service may not have run. Until checked,{" "}
+      {r.routes.length === 1 ? "its" : "their"} {count(r.trips)} trips count as unobserved. Without them, that day's
+      unobserved rate was {pct(r.unobserved_rate_without)}.
+    </div>
+  );
+}
 
 export function OverviewView(props: { index: SiteIndex; overview: Overview; initialWindow?: WindowKey }) {
   const { index, overview } = props;
@@ -46,6 +60,7 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; init
           {dateLabel(overview.latest_date, true)}.
         </p>
       </div>
+      {overview.under_review && <UnderReviewNotice review={overview.under_review} />}
       <div className="filters">
         <WindowPicker value={win} onChange={setWin} />
         <CoverageBadge summary={mode("ALL")} index={index} daysWithData={w.days_with_data} daysExpected={w.days_expected} />

@@ -39,6 +39,14 @@ describe("overview", () => {
     const t = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} initialWindow="1d" />));
     expect(t).toContain("Bus trips unobserved – No trips could be judged");
   });
+
+  it("explains routes under review and the rate without them", () => {
+    expect(text(renderToStaticMarkup(<OverviewView index={index} overview={overview} />))).not.toContain("under review");
+    const review = { service_date: overview.latest_date, routes: ["MB-COL"], trips: 59, unobserved_rate_without: 0.0955 };
+    const t = text(renderToStaticMarkup(<OverviewView index={index} overview={{ ...overview, under_review: review }} />));
+    expect(t).toContain("route MB-COL had no trips observed at all and is under review");
+    expect(t).toContain("its 59 trips count as unobserved. Without them, that day's unobserved rate was 9.6%.");
+  });
 });
 
 describe("routes", () => {
@@ -82,10 +90,27 @@ describe("other pages", () => {
     expect(t).toContain("not independent field observations");
   });
 
+  it("feed health lists the pipeline's alerts about routes", () => {
+    const health = fixture<FeedHealth>("feed-health.json");
+    const day = {
+      ...health.daily.at(-1)!,
+      alerts: [
+        { alert: "not_tracked_route_reporting", route: "MB-COL", observed_share: 0.52 },
+        { alert: "route_auto_tracked", route: "MGDRED" },
+        { alert: "route_list_removed", route: "77" },
+      ],
+    };
+    const t = text(renderToStaticMarkup(<HealthView index={index} health={{ daily: [...health.daily.slice(0, -1), day] }} />));
+    expect(t).toContain("Route MB-COL (not counted) started reporting: 52.0% of trips observed");
+    expect(t).toContain("Route MGDRED now counted: reporting reliably");
+    expect(t).toContain("Route 77 removed from the feed's route list");
+  });
+
   it("methodology quotes the configured thresholds", () => {
     const t = text(renderToStaticMarkup(<MethodologyView index={index} />));
     expect(t).toContain("from 1 min early to 5 min late");
     expect(t).toContain("at least 3 positions");
+    expect(t).toContain("at least 80% of its trips are observed on 3 days in a row");
   });
 
   it("about states the independence disclaimer", () => {

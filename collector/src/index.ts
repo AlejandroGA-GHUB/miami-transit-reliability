@@ -3,6 +3,7 @@ import { runMinute } from "./collect";
 import { CRON_BUDGET, CRON_DISPATCH, CRON_STATIC } from "./config";
 import { dispatchCompaction } from "./dispatch";
 import type { Env } from "./env";
+import { archiveRouteList } from "./route-list";
 import { archiveStaticGtfs } from "./static-gtfs";
 
 const fetchFn = (input: string, init?: RequestInit) => fetch(input, init);
@@ -20,6 +21,10 @@ export default {
       }
       case CRON_STATIC: {
         console.log(JSON.stringify({ event: "static-gtfs", ...(await archiveStaticGtfs(env, fetchFn, now)) }));
+        const routes = await archiveRouteList(env, fetchFn, now);
+        const log = JSON.stringify({ event: "route-list", ...routes });
+        if (routes.outcome === "stored") console.log(log);
+        else console.warn(log);
         break;
       }
       case CRON_DISPATCH: {

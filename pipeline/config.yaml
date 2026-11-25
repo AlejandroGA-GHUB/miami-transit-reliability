@@ -19,10 +19,14 @@ coverage:
   min_day_coverage: 0.9
 
 scope:
-  # Routes listed in the county's static GTFS that the Swiftly real-time feed does not carry: city-run
-  # trolleys/circulators and the airport's MIA Mover. Their trips get status "not_tracked" and are
-  # never counted as unobserved. Identified on 2026-11-17 (every judged trip had zero observations);
-  # keyed by route_short_name, which is stable across schedule versions. Re-check when schedules change.
+  # Which routes count (see src/transit_pipeline/scope.py). From 2026-11-26 the collector saves Swiftly's route
+  # list daily: a scheduled route missing from it can't be in the real-time feed, so it is not tracked
+  # automatically. This list holds the routes that must be left out anyway: city-run trolleys/circulators and
+  # the airport's MIA Mover (first identified 2026-11-17: every judged trip had zero observations), including
+  # routes Swiftly lists but no vehicle reports for (Miami Beach and Miami Gardens circulators). Keyed by
+  # route_short_name, stable across schedule versions. Every trip of a not-tracked route gets status
+  # "not_tracked" (observed or not) and is never counted. Entries can be dropped once a route has joined
+  # automatically (run record route_scope.auto_tracked).
   not_in_realtime_feed:
     - AVTGRN    # Aventura
     - AVTPUR
@@ -80,6 +84,11 @@ scope:
     - MIA       # MIA Mover (airport people mover, route_type 0)
   # Runs flag any other route with at least this many judged trips and zero observations for review.
   review_zero_observation_min_judged: 5
+  # A not-tracked route (missing from Swiftly's list, or listed above) joins automatically once at least this
+  # share of its trips is observed on this many consecutive days it runs, and counts from then on. Below
+  # that (a partial rollout of trackers), it waits for review: counting it would measure the rollout.
+  auto_track_min_observed_share: 0.8
+  auto_track_days: 3
 
 arrivals:
   # Inferring when vehicles reached stops from ~60 s position reports (spec §11). Measured 2026-11-17:

@@ -1,6 +1,25 @@
 import { DataTable, WarningBadge } from "../components/ui";
 import { count, dateLabel, duration, pct } from "../format";
-import type { AccuracyStat, CollectorFeed, FeedHealth, SiteIndex } from "../types";
+import type { AccuracyStat, CollectorFeed, FeedHealth, PipelineAlert, SiteIndex } from "../types";
+
+/** Alerts not already listed (a tracked route with no observations is in routes_needing_review). */
+function alertText(a: PipelineAlert): string[] {
+  switch (a.alert) {
+    case "not_tracked_route_reporting":
+      return [`Route ${a.route} (not counted) started reporting: ${pct(a.observed_share ?? null)} of trips observed`];
+    case "route_auto_tracked":
+      return [`Route ${a.route} now counted: reporting reliably`];
+    case "route_list_added":
+      return [`Route ${a.route} added to the feed's route list`];
+    case "route_list_removed":
+      return [`Route ${a.route} removed from the feed's route list`];
+    case "route_list_stale":
+    case "route_list_missing":
+      return ["The feed's route list is out of date"];
+    default:
+      return [];
+  }
+}
 
 function feedCell(f: CollectorFeed | undefined) {
   if (!f) return "–";
@@ -61,14 +80,16 @@ export function HealthView(props: { index: SiteIndex; health: FeedHealth }) {
                 [
                   ...d.routes_needing_review.map((r) => `Route ${r}: no trips observed`),
                   ...d.flags.map((f) => `Route ${f.route_id}: unobserved ${pct(f.previous)} → ${pct(f.today)}`),
+                  ...(d.alerts ?? []).flatMap(alertText),
                 ].join("; ") || "–",
             },
           ]}
         />
         <p className="muted small">
           "Unknown trip IDs" are trips in the real-time feed that aren't in that day's schedule. "Needs review" lists
-          routes with no observed trips, and routes whose unobserved rate moved sharply from the day before. Both are
-          signals to check, not conclusions.
+          routes with no observed trips, routes whose unobserved rate moved sharply from the last day with the same
+          kind of service (weekday, Saturday or Sunday), and changes in which routes the feed carries. All are signals
+          to check, not conclusions.
         </p>
       </div>
 

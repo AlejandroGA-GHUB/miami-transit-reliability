@@ -13,7 +13,7 @@ from pathlib import Path
 import polars as pl
 
 from .agencies import Agency
-from .checks import run_checks
+from .checks import route_day_types, run_checks, weekday_class
 from .config import DailySettings, Thresholds
 from .publish import pending_service_dates, processed_key, publish_files, published_dates
 from .run import DataNotFinal, process_service_date, render_outputs
@@ -25,11 +25,25 @@ def latest_candidate(agency: Agency, now: datetime) -> date:
     return now.astimezone(agency.timezone).date() - timedelta(days=1)
 
 
-def _previous_metrics(store: Store, agency: Agency, d: date) -> pl.DataFrame | None:
-    key = processed_key(agency.key, f"daily_metrics/service_date={(d - timedelta(days=1)).isoformat()}/part.parquet")
-    if not store.exists(key):
-        return None
-    return pl.read_parquet(io.BytesIO(store.get(key).body))
+def comparison_metrics(store: Store, agency: Agency, today: dict[str, str], history: list[dict]) -> pl.DataFrame | None:
+    """For each route (and aggregate row), its metrics from the latest earlier date it ran the same day type, so
+    a Sunday is compared with a Sunday and a holiday's Sunday-service routes with a Sunday. Records written before
+    day types were recorded count as their date's weekday class."""
+    loaded: dict[str, pl.DataFrame | None] = {}
+    rows = []
+    for route, kind in today.items():
+        for h in history:  # newest first
+            types = h.get("route_day_types")
+            if (types.get(route) if types else weekday_class(date.fromisoformat(h["service_date"]))) != kind:
+                continue
+            d = h["service_date"]
+            if d not in loaded:
+                key = processed_key(agency.key, f"daily_metrics/service_date={d}/part.parquet")
+                loaded[d] = pl.read_parquet(io.BytesIO(store.get(key).body)) if store.exists(key) else None
+            if loaded[d] is not None:
+                rows.append(loaded[d].filter(pl.col("route_id") == route))
+            break
+    return pl.concat(rows, how="vertical_relaxed") if rows else None
 
 
 def run_daily(
@@ -71,12 +85,13 @@ def run_daily(
             continue
 
         zip_bytes = store.get(out.meta["schedule"]["key"]).body
+        out.meta["route_day_types"] = route_day_types(zip_bytes, d)
         checks = run_checks(
             out.trips,
             out.metrics,
             zip_bytes,
             d,
-            _previous_metrics(store, agency, d),
+            comparison_metrics(store, agency, out.meta["route_day_types"], out.history),
             jump_points=settings.jump_points,
             jump_min_judged=settings.jump_min_judged,
         )
@@ -95,6 +110,7 @@ def run_daily(
             "unobserved_rate": system["unobserved_rate"],
             "on_time_rate": system.get("on_time_rate"),
             "flags": checks["flags"],
+            "alerts": out.meta.get("alerts", []),
             "bytes": sum(len(v) for v in files.values()),
         }
         if checks["errors"]:

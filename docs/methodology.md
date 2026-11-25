@@ -34,8 +34,20 @@ for each choice, with the measurements behind them, are in the decision log (spe
 
 Every scheduled trip gets exactly one status. They're checked in this order:
 
-1. **Not tracked**: the route isn't in the real-time feed at all (`not_in_realtime_feed`: mostly city-run
-   trolleys and circulators), and the trip wasn't observed. Left out of every rate.
+1. **Not tracked**: the route is left out of every rate, all of its trips together. The real-time feed
+   doesn't send a list of the routes it covers, so a scheduled route that never appears could be one the
+   feed doesn't carry or service that didn't run. Three inputs settle it (`scope.py`):
+   - **Swiftly's route list**, saved daily from Nov 26, 2026. A route missing from it can't be in the
+     feed, so it's not tracked. A run uses the newest list fetched before its date was final.
+   - **Config exceptions** (`not_in_realtime_feed`): routes left out anyway, mostly city-run trolleys and
+     circulators, including routes Swiftly lists but no vehicle reports for.
+   - **Joining automatically.** A not-tracked route counts from the day it has at least
+     `auto_track_min_observed_share` of its trips observed on `auto_track_days` consecutive days it runs,
+     and stays counted. Below that (a partial rollout of trackers) it waits for review: counting it would
+     measure the rollout, not the service.
+
+   The whole route is in or out: counting only the trips that happened to report would add a route's
+   successes to the rates and none of its misses.
 2. **Observed**: the feed has at least `min_reports` distinct position reports for the trip, and the
    vehicle made progress: its reported stop sequence advanced by at least `min_stop_sequence_advance`, or
    its first and last positions are at least `min_straight_line_m` apart. A report repeated in later
@@ -144,9 +156,14 @@ Each night, every unpublished final date is processed and checked before anythin
   schedule's text files, made without the pipeline's GTFS code. Also: no trip ID twice, no unknown status,
   the judged share column present, and a system-wide row in the daily metrics.
 - **Flags** (published, listed for review): a route whose unobserved rate moved by more than
-  `unobserved_rate_jump_points` from the previous day (both days with at least `jump_min_judged_trips`
-  judged trips). The run record also lists routes with judged trips but none observed
-  (`routes_needing_review`).
+  `unobserved_rate_jump_points` from the route's last day with the same kind of service (weekday, Saturday
+  or Sunday, from the calendar pattern of its trips; per route, since holidays mix), with both days at
+  least `jump_min_judged_trips` judged trips. The run record also lists routes with judged trips but none
+  observed (`routes_needing_review`).
+- **Alerts for the owner** (published, then the run fails so GitHub emails the owner): the first day a
+  tracked route has no trips observed, a not-tracked route starts reporting, a route joins automatically,
+  or Swiftly's route list adds or drops a route or stops updating. A tracked route with no trips observed
+  keeps counting as unobserved until reviewed, and the site shows the day's rate without it.
 - **Collector coverage.** The nightly job fails visibly when the previous UTC day's coverage is under
   `min_day_coverage`.
 - **Publishing.** Each uploaded file is read back and its SHA-256 compared before the run record, which

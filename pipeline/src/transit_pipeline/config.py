@@ -20,6 +20,9 @@ class Thresholds:
     min_day_coverage: float = 0.9
     not_in_realtime_feed: frozenset[str] = field(default_factory=frozenset)
     review_zero_observation_min_judged: int = 5
+    # A not-tracked route joins once this share of its trips is observed on this many consecutive service days.
+    auto_track_min_observed_share: float = 0.8
+    auto_track_days: int = 3
     # Arrival inference (spec §11)
     off_shape_m: float = 100.0
     back_jitter_m: float = 50.0
@@ -58,6 +61,10 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         min_day_coverage=float(cov.get("min_day_coverage", 0.9)),
         not_in_realtime_feed=frozenset(str(r) for r in scope.get("not_in_realtime_feed", []) or []),
         review_zero_observation_min_judged=int(scope.get("review_zero_observation_min_judged", 5)),
+        auto_track_min_observed_share=float(
+            scope.get("auto_track_min_observed_share", d.auto_track_min_observed_share)
+        ),
+        auto_track_days=int(scope.get("auto_track_days", d.auto_track_days)),
         off_shape_m=float(arr.get("off_shape_m", d.off_shape_m)),
         back_jitter_m=float(arr.get("back_jitter_m", d.back_jitter_m)),
         max_speed_mps=float(arr.get("max_speed_mps", d.max_speed_mps)),

@@ -28,6 +28,11 @@ export function staticFetchedKey(agency: string, ms: number): string {
   return `gtfs/${agency}/fetched/${utcDate(ms)}T${utcTime(ms)}Z.zip`;
 }
 
+/** Swiftly's route list, one snapshot a day (the pipeline picks the newest one fetched before a date is final). */
+export function routeListKey(agency: string, ms: number): string {
+  return `swiftly/${agency}/routes/${utcDate(ms)}T${utcTime(ms)}Z.json`;
+}
+
 export function staticLatestKey(agency: string): string {
   return `gtfs/${agency}/latest.json`;
 }

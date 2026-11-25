@@ -66,8 +66,11 @@ carry.
 
 **Status**, assigned in this order:
 
-1. `not_tracked`: the route isn't in the real-time feed (`thresholds.not_in_realtime_feed`) and the trip
-   wasn't observed.
+1. `not_tracked`: the route is left out of every rate (run record `route_scope.not_tracked`): it isn't in
+   Swiftly's route list, or it's a config exception (`thresholds.not_in_realtime_feed`) that hasn't joined
+   automatically. Every trip of the route gets this status, observed or not (`n_reports` still shows any
+   reports). Before Nov 26, 2026 the route list wasn't collected and an observed trip stayed `observed`;
+   none of the not-tracked routes had an observed trip on those dates.
 2. `observed`: at least `min_reports` reports, and the vehicle made progress (`stop_sequence_advance` ≥
    `min_stop_sequence_advance` or `straight_line_m` ≥ `min_straight_line_m`). Observed wins over a
    cancellation.
@@ -188,8 +191,11 @@ of a schedule change.
 | `scheduled_trips`, `status_counts` | Trip totals, by status. |
 | `unmatched_trip_ids` | Rows in `unmatched_trips`. |
 | `routes_needing_review` | Routes with at least `review_zero_observation_min_judged` judged trips and none observed. |
+| `route_scope` | Which routes counted (from Nov 25, 2026): `route_list` (the Swiftly route list used: `key`, `sha256`, `fetched_utc`, `short_names`; the newest one fetched before the date was final, or null), `not_in_route_list`, `config_not_tracked`, `candidate_shares` (observed ÷ judged trips for each route that could be left out, judged as if counted), `auto_tracked` (route → the date it joined automatically, carried forward), `not_tracked` (the routes left out). |
+| `route_day_types` | Per route ID and aggregate row: `weekday`, `saturday` or `sunday`, the calendar pattern most of its trips follow that day. Jump flags compare each route with its last date of the same type. |
+| `alerts` | Events for the owner, each raised once: `route_not_reporting`, `not_tracked_route_reporting`, `route_auto_tracked`, `route_list_added`, `route_list_removed`, `route_list_stale` (newest list fetched over 48 h before the date was final), `route_list_missing`. The nightly workflow fails after publishing when there are any, so GitHub emails the owner. |
 | `arrivals` | Estimation counts: `trips_tracked`, `reports_kept`, reports dropped by reason (`off_shape`, `backward`, `jump`), `trips_with_multiple_vehicles`, `stop_estimates`, `departures_estimated`, `events_uncertain`, `timepoints_judged`. |
 | `frequent_route_directions` | Rows in `headways`. |
 | `accuracy` | Stop-time checks against the vehicles' own reports (not independent): `leave_one_out` and `stopped_at_events`, each with `n`, `median_abs_s`, `p90_abs_s`, `max_abs_s`, `median_signed_s`, `median_bracket_s`. |
-| `checks` | The daily run's data checks: `independent_scheduled_trips` (a separate count from the schedule's text files, which must equal `scheduled_trips`), `errors` (block publishing) and `flags` (routes whose unobserved rate moved sharply from the day before). |
+| `checks` | The daily run's data checks: `independent_scheduled_trips` (a separate count from the schedule's text files, which must equal `scheduled_trips`), `errors` (block publishing) and `flags` (routes whose unobserved rate moved sharply from `previous_date`, the route's last date of the same day type; before Nov 25, 2026, the day before). |
 | `outputs` | SHA-256 of each data file. |

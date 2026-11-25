@@ -14,6 +14,7 @@
   "vars": {
     "AGENCY": "miami",
     "SWIFTLY_BASE_URL": "https://api.goswift.ly/real-time",
+    "SWIFTLY_INFO_URL": "https://api.goswift.ly/info",
     "STATIC_GTFS_URL": "https://www.miamidade.gov/transit/googletransit/current/google_transit.zip",
     "GITHUB_REPO": "AlejandroGA-GHUB/miami-transit-reliability"
   },

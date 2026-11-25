@@ -11,6 +11,7 @@ export function makeEnv(bucket = new FakeBucket()): { env: Env; bucket: FakeBuck
       BUCKET: bucket.asR2(),
       AGENCY: "miami",
       SWIFTLY_BASE_URL: "https://api.example.test/real-time",
+      SWIFTLY_INFO_URL: "https://api.example.test/info",
       STATIC_GTFS_URL: "https://static.example.test/gtfs.zip",
       SWIFTLY_API_KEY: SECRET,
       GITHUB_REPO: "owner/repo",

@@ -5,7 +5,8 @@ Statuses (spec §5):
   canceled    explicitly CANCELED in trip updates (and not observed)
   no_data     not observed, and the collector missed too much of the trip's span to judge it
   unobserved  everything else ("didn't appear in the feed", which is not the same as "didn't run")
-  not_tracked the route isn't carried by the real-time feed at all (config scope.not_in_realtime_feed)
+  not_tracked the route is left out of every rate (see scope.py: not in Swiftly's route list, or a config
+              exception that hasn't joined automatically). Applies to all its trips, observed or not.
 """
 
 from __future__ import annotations
@@ -102,7 +103,10 @@ def classify_trips(
     canceled: pl.DataFrame,
     captured: CapturedMinutes,
     t: Thresholds,
+    not_tracked_routes: Iterable[str] | None = None,
 ) -> pl.DataFrame:
+    """`not_tracked_routes` (route short names) defaults to the config list; pass an empty set to judge every
+    route, as the run does before deciding which routes count (scope.route_scope)."""
     df = (
         scheduled.select(
             "service_date",
@@ -131,9 +135,12 @@ def classify_trips(
         pl.col("straight_line_m").fill_null(0) >= t.min_straight_line_m
     )
     observed = (pl.col("n_reports") >= t.min_reports) & progressed
-    not_tracked = pl.col("route_short_name").is_in(sorted(t.not_in_realtime_feed))
+    routes = t.not_in_realtime_feed if not_tracked_routes is None else not_tracked_routes
+    not_tracked = pl.col("route_short_name").is_in(sorted(routes))
     return df.with_columns(
-        status=pl.when(not_tracked & ~observed)
+        # The whole route is in or out: counting only the trips that happened to report would add a route's
+        # successes to the rates and none of its misses.
+        status=pl.when(not_tracked)
         .then(pl.lit("not_tracked"))
         .when(observed)
         .then(pl.lit("observed"))
@@ -144,6 +151,15 @@ def classify_trips(
         .otherwise(pl.lit("unobserved")),
         seen_briefly=(pl.col("n_reports") > 0) & ~observed,
     ).sort("route_id", "start_utc", "trip_id")
+
+
+def leave_out_routes(trips: pl.DataFrame, routes: Iterable[str]) -> pl.DataFrame:
+    """Marks every trip on `routes` not_tracked (statuses otherwise unchanged; seen_briefly keeps the evidence)."""
+    return trips.with_columns(
+        status=pl.when(pl.col("route_short_name").is_in(sorted(routes)))
+        .then(pl.lit("not_tracked"))
+        .otherwise(pl.col("status"))
+    )
 
 
 def unmatched_trip_ids(observations: pl.DataFrame, scheduled: pl.DataFrame) -> pl.DataFrame:

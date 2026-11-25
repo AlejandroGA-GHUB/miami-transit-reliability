@@ -27,10 +27,14 @@ export const FETCH_TIMEOUT_MS = 10_000;
 export const FETCH_ATTEMPTS = 2;
 export const STATIC_FETCH_TIMEOUT_MS = 60_000;
 export const STATIC_MAX_BYTES = 100_000_000;
+/** Swiftly's route list: ~14 KB for Miami (86 routes, measured 2026-11-25). */
+export const ROUTE_LIST_TIMEOUT_MS = 15_000;
+export const ROUTE_LIST_MAX_BYTES = 1_000_000;
 
 // Must match wrangler.jsonc triggers.
 export const CRON_COLLECT = "* * * * *";
 export const CRON_BUDGET = "7 * * * *";
+/** 09:15 UTC: the static GTFS zip and Swiftly's route list (one request a day). */
 export const CRON_STATIC = "15 9 * * *";
 /** 13:00 UTC (8 AM EST, 9 AM EDT): yesterday's service day is final (latest 12:15 UTC on the current schedule,
  * after the overnight routes), and the previous UTC day is complete for compaction. */

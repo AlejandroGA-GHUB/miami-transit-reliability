@@ -46,8 +46,17 @@ export function MethodologyView(props: { index: SiteIndex }) {
           </dd>
           <dt>Not tracked</dt>
           <dd>
-            Routes in the schedule that the real-time feed doesn't carry ({th.not_in_realtime_feed.length} routes, mostly
-            city-run trolleys and circulators). They're never counted as unobserved.
+            Routes in the schedule that the real-time feed doesn't carry: routes missing from the feed provider's list of
+            the routes it serves, and {th.not_in_realtime_feed.length} routes left out by hand (mostly city-run trolleys and
+            circulators, some listed by the provider but never reporting). A whole route is in or out, and these are never
+            counted as unobserved.
+            {th.auto_track_days !== undefined && th.auto_track_min_observed_share !== undefined && (
+              <>
+                {" "}
+                A route left out starts counting by itself once at least {pct(th.auto_track_min_observed_share, 0)} of its
+                trips are observed on {th.auto_track_days} days in a row that it runs.
+              </>
+            )}
           </dd>
         </dl>
         <p>

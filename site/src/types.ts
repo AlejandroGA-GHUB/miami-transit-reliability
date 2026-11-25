@@ -49,6 +49,8 @@ export interface Thresholds {
   min_trip_collector_coverage: number;
   min_day_coverage: number;
   not_in_realtime_feed: string[];
+  auto_track_min_observed_share?: number;
+  auto_track_days?: number;
   on_time_early_s: number;
   on_time_late_s: number;
   on_time_route_types: string[];
@@ -91,9 +93,26 @@ export interface WindowOverview {
   routes: (Summary & { key: string })[];
 }
 
+export interface UnderReview {
+  service_date: string;
+  routes: string[];
+  trips: number;
+  unobserved_rate_without: number | null;
+}
+
+/** Events the pipeline raised for the owner (pipeline scope.route_alerts). */
+export interface PipelineAlert {
+  alert: string;
+  route?: string;
+  observed_share?: number;
+  detail?: string;
+}
+
 export interface Overview {
   latest_date: string;
   rank_min_judged: number;
+  /** Latest day's tracked routes with no observed trips, counted as unobserved until reviewed. */
+  under_review?: UnderReview | null;
   windows: Record<WindowKey, WindowOverview>;
   daily: { service_date: string; modes: Partial<Record<AggregateKey, Summary>> }[];
 }
@@ -178,7 +197,8 @@ export interface FeedHealth {
     decode_failures: number;
     unmatched_trip_ids: number | null;
     routes_needing_review: string[];
-    flags: { check: string; route_id: string; previous: number; today: number }[];
+    flags: { check: string; route_id: string; previous: number; previous_date?: string | null; today: number }[];
+    alerts?: PipelineAlert[];
     accuracy: { source: string; leave_one_out: AccuracyStat; stopped_at_events: AccuracyStat } | null;
     schedule_sha256: string | null;
     pipeline_version: string | null;

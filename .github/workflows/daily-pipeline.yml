@@ -67,6 +67,26 @@ jobs:
         if: always()
         # Fails the run (GitHub emails the owner) when yesterday's UTC coverage drops below 90%.
         run: transit-pipeline coverage --date "$(date -u -d yesterday +%F)" --min-coverage 0.9 | tee "$RUNNER_TEMP/coverage.txt"
+      - name: Alerts for the owner
+        if: ${{ always() && !inputs.no_publish }}
+        # The data is already published. A new event about which routes count (a tracked route with no trips
+        # observed, a not-tracked route reporting, a route joining automatically, Swiftly's route list changing
+        # or going stale) fails the run here so GitHub emails the owner. Each event is raised once.
+        run: |
+          python - "$RUNNER_TEMP/daily.jsonl" <<'PY'
+          import json, sys
+          alerts = []
+          try:
+              with open(sys.argv[1], encoding="utf-8") as f:
+                  for line in f:
+                      r = json.loads(line)
+                      alerts += [{"service_date": r.get("service_date"), **a} for a in r.get("alerts", [])]
+          except FileNotFoundError:
+              pass
+          for a in alerts:
+              print(f"::error title=Route alert::{json.dumps(a)}")
+          sys.exit(1 if alerts else 0)
+          PY
       - name: Summary
         if: always()
         run: |
