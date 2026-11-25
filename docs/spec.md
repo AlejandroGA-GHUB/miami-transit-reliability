@@ -18,15 +18,13 @@ Results are published as a static dashboard and open downloadable datasets, with
 
 **Why it matters:** The 2025–26 "Better Bus Network" redesign brought rider complaints about unpredictable service and overcrowding. The county acknowledges ghost buses but publishes no route-level numbers. Service was also cut in July 2026, which gives natural before/after comparisons (sources in §19).
 
-**Who it's for:**
-- **Primarily:** the owner's resume and portfolio (general SWE and QA roles).
-- **Secondarily:** real users: riders, Transit Alliance Miami, local reporters (WLRN, Miami Herald), county commissioners.
+**Who it's for:** riders, Transit Alliance Miami, local reporters (WLRN, Miami Herald), county commissioners, and anyone checking how the county's service compares with its schedule.
 
 **Cost:** **$0** apart from the already-owned domain `alejandroga.dev`. The only allowed services are Cloudflare's free tier (Workers, R2, Pages) and GitHub's free tier (public repo plus Actions).
 
 **Stack:**
 - **Collector:** TypeScript (Cloudflare Worker).
-- **Pipeline:** Python (DuckDB, Polars, gtfs-realtime-bindings).
+- **Pipeline:** Python (Polars, NumPy, gtfs-realtime-bindings).
 - **Frontend:** TypeScript + React (Vite).
 - **Data format:** Parquet.
 
@@ -36,13 +34,11 @@ Results are published as a static dashboard and open downloadable datasets, with
 
 ## 1. Goals and working agreement
 
-**Main goal:** Replace "Personal Expense Tracker" on the resume with a project that shows:
-- a production data pipeline that runs continuously and is owned end to end,
-- real data volume,
-- measured accuracy checked against data the owner collected in person,
-- a public product with real outside users.
-
-It must work well for both **general SWE** and **QA engineering** applications.
+**Main goal:** an independent, public record of Miami-Dade transit service that people can rely on:
+- a data pipeline that runs every day without attention, owned end to end,
+- numbers measured from the county's own published data, never projected,
+- accuracy measured and labeled honestly (spec §12.3),
+- a public dashboard and open data with real outside users.
 
 **Not a goal:** making money.
 
@@ -50,7 +46,7 @@ It must work well for both **general SWE** and **QA engineering** applications.
 - **One phase at a time.** Build one phase or sub-section (§15), test it end to end, then **stop**. Report what changed, how it was tested, and any caveats, and wait for the user to approve the next section. **Claude commits** at meaningful checkpoints (conventional `type(scope): summary` messages, no spam commits, no attribution trailers). **Only the user pushes.**
 - **Keep each diff scoped** to that section, plus any docs it makes stale.
 - **No browser automation for UI testing.** Don't drive Claude in Chrome to test the dashboard. Test through the CLI, unit tests and the build. List the UI checks the user should do by hand.
-- **Measured numbers only.** README and resume numbers must come from real runs. Never invent or project them.
+- **Measured numbers only.** Published and README numbers must come from real runs. Never invent or project them.
 - **Watch local disk.** The user's C: drive was about 88% full (Nov 2026), so keep local caches and sample data small. Bulk data lives in R2, not on the local disk.
 - **No paid services, and no "free trial" that turns into charges.**
 
@@ -318,7 +314,7 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 
 ---
 
-## 12. Validation and testing (the QA showcase)
+## 12. Validation and testing
 
 ### 12.1 Automated tests (CI on every push: `ci.yml`)
 - **Unit tests** (pytest) for decoding, the schedule calendar, time conversion, matching, interpolation and metrics.
@@ -339,7 +335,7 @@ Compressing inside the Worker (`CompressionStream`) uses CPU. **Measure the CPU 
 - Coverage is computed and attached to every metric row.
 - Sudden metric jumps (e.g. a route's unobserved rate changing by more than X points day over day) are flagged for review, not hidden.
 
-### 12.3 Ground truth (the strongest resume material)
+### 12.3 Ground truth
 
 > **Decision 2026-11-17: no field observations.** The owner won't collect in-person ride or stop logs. Accuracy is validated from data instead:
 > 1. Inferred arrivals vs vehicle-reported `STOPPED_AT` events (stop_id + timestamp) at scale.
@@ -460,22 +456,20 @@ Window figures are recomputed from summed counts (rates are never averaged acros
 - Finish the ground-truth batch (120+ observations). Write `accuracy-report.md`, `methodology.md` and `data-dictionary.md`.
 - README with architecture diagram, measured numbers, and how to run it locally.
 - **[USER]** contacts Transit Alliance Miami and local transit reporters.
-- Draft resume bullets (§16) using only measured numbers.
-- **Done when:** the README numbers link to their sources, and the resume entry is drafted.
+- **Done when:** the accuracy report is written, and the README's numbers are measured and link to their sources.
 
 ### Phase 7 (optional): Extensions
 - A second agency through the adapter, an RSS or weekly digest, reliability-drop alerts, before/after comparison pages for service changes.
 
 ---
 
-## 16. Resume bullet templates (fill in with measured numbers only)
+## 16. Launch checklist
 
-- *Built and operate an open-source reliability tracker for Miami-Dade Transit, collecting real-time GTFS-RT feeds every minute through a serverless Cloudflare Worker pipeline (N million vehicle positions, M days, X% collector uptime) at $0 infrastructure cost.*
-- *Designed an idempotent daily Python/DuckDB pipeline that matches real-time data to versioned GTFS schedules, measuring unobserved ("ghost") trips, on-time performance and headway bunching across N routes.*
-- *Validated inferred arrival times against N ground-truth field observations (±X s p90). Added property-based tests for DST and after-midnight service and golden-day fixtures in CI.*
-- *Published a public dashboard and open datasets used by [named outside users, only if true].*
-
-**Technologies line:** Python, DuckDB, Polars, TypeScript, React, Cloudflare Workers, Cloudflare R2, GitHub Actions, GTFS / GTFS-Realtime, Protocol Buffers, Parquet, pytest, Hypothesis.
+- **Data page:** downloads of the derived daily tables (never the raw feed) under CC BY 4.0, with the data dictionary. Approved by Swiftly (§18, 2026-11-23).
+- **Domain:** the owner sets it up (`miamitransitrecord.com` was available at $10.46/yr at Cloudflare on 2026-11-20).
+- **Indexing:** remove `noindex` from the site.
+- **Repository:** make it public.
+- **Site files:** trim the growth of large route files (MMI grows ~45 KB a day).
 
 ---
 
@@ -504,7 +498,7 @@ Window figures are recomputed from summed counts (rates are never averaged acros
 | 2026-11-17 | **Static GTFS trap confirmed (§10.3):** the county's `current` zip (Last-Modified Nov 17) is a *future* version with service from 2026-11-23 to 2027-04-25. Only 231 of 1,679 live trip_ids seen on Nov 17 exist in it. The version in effect Nov 17–22 must come from the Mobility Database archive (mdb-331). Saved the new version as `gtfs/miami/fetched/2026-11-18T010859Z.zip` (sha256 dde82194…). Q5: route_types 0/2/3 (Metromover, Metrorail, bus) are all in the same feeds. |
 | 2026-11-17 | **Previous GTFS backfilled** from the Mobility Database (dataset `mdb-331-202608010003`, downloaded manually without an API token) as `gtfs/miami/fetched/2026-08-01T000300Z.zip` (sha256 78546018…). All 1,679 live trip_ids and 74 route_ids from Nov 17 match (100%). Scheduled: Tue 11/17 9,959 trips, Sat 11/21 7,968, Sun 11/22 6,358. Its services overlap the new version on Nov 23+, so version selection must let the newer version take over from its start date. From now on the project archives every version itself, so the Mobility Database is only needed for this backfill. |
 | 2026-11-17 | **Real-time scope finding:** the county GTFS includes 40 city-run trolley/circulator routes (Doral, City of Miami, Hialeah, Coral Gables, etc.) and the MIA Mover, none of which appear in the Swiftly feed. Every one of their trips was unobserved. They're configured as `not_tracked` (`pipeline/config.yaml` scope, keyed by route_short_name) so they're never counted as ghosts, and runs flag any other tracked route with zero observations. On the partial Nov 17 sample (3:39–7 PM ET, sanity check only, not a result): bus unobserved 8.8% of 2,020 judged trips, Metrorail 9.8% of 112, Metromover 45% of 494 (tracking looks partial; inner loop worst). Metromover is reported separately from buses. Spec §2's "Coral Gables Trolley in the feed" is not supported by the data. |
-| 2026-11-17 | **No field ground truth** (owner's decision). Accuracy is validated against vehicle-reported stop events, leave-one-out interpolation and trip-update agreement (§12.3). Resume and README wording must not imply independent field verification. Phase 3's "[USER] collects ride observations" and Phase 6's "120+ observations" are replaced by these automated checks. |
+| 2026-11-17 | **No field ground truth** (owner's decision). Accuracy is validated against vehicle-reported stop events, leave-one-out interpolation and trip-update agreement (§12.3). Published and README wording must not imply independent field verification. Phase 3's "[USER] collects ride observations" and Phase 6's "120+ observations" are replaced by these automated checks. |
 | 2026-11-18 | **Static GTFS from Cloudflare works:** the first daily run (4:15 AM ET) got `304 Not Modified` in 217 ms wall / 1 ms CPU, using the validators from `latest.json` that `archive-static` wrote. The earlier local 403 was the missing User-Agent; Cloudflare's IPs aren't blocked. No fallback needed. |
 | 2026-11-18 | Audit at 12:05 PM ET: collector coverage Nov 18 (UTC, so far) VP 1,020/1,024 (99.61%), TU 204/205; 4 missed triggers (no marker) and 1 Swiftly timeout (10 s) since go-live. GitHub scheduled runs were 75 min and ~15 h late (both found nothing pending). Storage 177.9 MB (1.78%). |
 | 2026-11-18 | **Compaction is now started by the Worker** (cron `40 0 * * *`, 7:40 PM EST) through GitHub's workflow_dispatch API, because GitHub's own schedule ran 75 min to ~15 h late. Token: fine-grained, this repo only, Actions read/write (repo contents denied), Worker secret `GITHUB_TOKEN`, local `.env` `GITHUB_API_KEY`, **expires 2027-02-16**. Each result is written to `control/miami/dispatch.json` (+1 Class A/day). GitHub's 06:40 UTC schedule stays as the backup. |
@@ -535,6 +529,7 @@ Window figures are recomputed from summed counts (rates are never averaged acros
 | 2026-11-25 | **Week republished; platform difference found; publishing restricted to CI.** The owner approved republishing Nov 18–24 with the current rules before launch (the 12 routes not tracked; Nov 18–19 get the fixed stop-event check), the one exception to "publish once". The first republish ran locally (Windows, Python 3.13) and passed every check, but Nov 21 and 22 each had one bus timepoint classed differently from CI (8,558 vs 8,557 on time on Nov 21): floating-point results differ in the last digit by platform, and a rare stop time sits on an on-time boundary. Local reruns are byte-identical to each other, and so are CI reruns, so this is platform, not randomness. Also found: dependencies were unpinned and CI moved from polars 2.1.0 to 2.2.0 on Nov 24 unrecorded. Fix: exact versions for every runtime dependency in `pipeline/constraints.txt` (used by all workflows), the runner image and Python pinned in every workflow (`ubuntu-26.04`, 3.12.16; `ubuntu-latest` already points at 26.04 and would move silently), the run record now lists the environment (Python, platform, numpy/polars/protobuf), and `daily` refuses to publish outside GitHub Actions (`--allow-local-publish` for emergencies). The workflow's date input takes several dates, and the week is republished from CI. |
 | 2026-11-25 | **Week republished from CI (`0978744`, linux-x86_64, Python 3.12.16, numpy 2.5.5, polars 2.2.0, protobuf 7.36.2): the first week's figures of record.** All 7 days published in one dispatch (~10 min); every check passed, every file's SHA-256 matches its run record, and all 7 records list the same environment. Nov 21 and 22 match Monday's original CI run exactly (on time 8,557 and the earlier leave-one-out count), confirming the local difference was platform. Week (Nov 18–24): 49,579 scheduled on tracked routes, 49,566 judged; 10.8% unobserved (bus 6.3% of 36,706, Metrorail 9.0% of 2,260, Metromover 26.8% of 10,600); 1,508 canceled; 13 no data; bus on time 51.3% / early 18.2% / late 30.5% (127,591 timepoints). Stop-event accuracy with the fixed rule on every day: median 17.5–18.3 s, p90 44.9–45.7 s, max 528–3,103 s. Site redeployed with 7 days. R2: 358 MB (3.6%). |
 | 2026-11-25 | **Which routes count is now automatic, and owner alerts added.** The real-time feed carries no list of its routes, so a scheduled route that never appears could be one the feed doesn't carry or service that didn't run. Swiftly's API has `GET /info/{agency}/routes` (the old docs link now returns 404; probed once with the key): 86 routes, IDs equal to GTFS route_ids. Compared with the week: all 77 observed routes are listed; the 40 unlisted scheduled routes were never observed (all already on the not-tracked list); 9 listed routes never reported (Miami Beach and Miami Gardens circulators). So "not listed" reliably means not tracked, "listed" doesn't guarantee reports. Owner's decisions: (1) the Worker saves the list daily at 09:15 UTC with the static GTFS (`swiftly/{agency}/routes/`), and a run uses the newest list fetched before its date was final, so reruns are reproducible and earlier dates keep their answer; unlisted routes are not tracked automatically; config `not_in_realtime_feed` keeps the listed-but-silent exceptions. (2) A not-tracked route joins automatically once ≥80% of its trips are observed on 3 consecutive days it runs (`auto_track_*`), and stays tracked; below that it waits for review (a partial tracker rollout would otherwise read as missing service). (3) A tracked route with no observations keeps counting as unobserved until reviewed, and the Overview shows the day's rate without it. (4) A not-tracked route is now left out whole: before, its reporting trips counted as observed and its missing ones were left out, which would have added only successes (no route was affected Nov 18–24). (5) Owner alerts, each raised once (`alerts` in the run record): tracked route not reporting, not-tracked route reporting, route joined, route added to or dropped from Swiftly's list, list stale over 48 h; the workflow fails after publishing so GitHub emails the owner, and the site still deploys. (6) Jump flags compare each route with its last day of the same type (weekday/Saturday/Sunday by its trips' calendar pattern), per route because holidays mix: on Thanksgiving 2026 Metrobus and Metrorail run Sunday service and Metromover weekday. Projected use: Swiftly 1 request/day; R2 ~30 PUTs and ~30 LISTs + ~30 GETs a month, ~14 KB a day (~5 MB a year), under 0.01% of every limit; the pipeline reads up to 14 earlier run records per date (~30 Class B). |
+| 2026-11-25 | **Stop-event outliers explained; check fixed.** Of 123,365 stop events on Nov 24, 45 were off by over 5 minutes (0.04%). Two causes. (1) **Labels that contradict the GPS:** route 602's buses reported STOPPED_AT stops far ahead of their own position (at 4:56 AM bus 24503 said it was at its last stop, 31.9 km along, while its GPS put it at 13.6 km; it got there at 5:48), so the reference was wrong, not the estimate. The check now uses a STOPPED_AT report only when the stop it names is the trip's stop nearest the vehicle's GPS position; 3% of events drop out. Nov 23/24: median 18.2/18.1 s → 17.9/17.8 s, p90 45.6/45.4 s → 45.0/44.9 s, max 1,577/3,103 s → 1,577/1,458 s. (2) **Holding just outside the stop radius:** a route 27 bus stopped 40 m short of a stop at 6:36 PM, waited 24 minutes, and entered the 25 m radius at 7:00, so the estimated arrival is 24 minutes after the feed's STOPPED_AT. This is a real limit of radius-based arrivals and stays in the check; it doesn't affect on-time figures, which judge departures (the bus left at ~7:01 either way). The remaining maxima (route 36 on Nov 23, route 27 on Nov 24) are this case. |
 
 ---
 

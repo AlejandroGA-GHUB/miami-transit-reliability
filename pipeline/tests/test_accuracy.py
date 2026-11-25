@@ -27,3 +27,11 @@ def test_a_vehicle_already_at_the_stop_is_not_a_fresh_arrival() -> None:
     errors, _ = stop_event_errors([tt], TH)
     assert errors.size == 0
     assert accuracy_summary([tt], TH)["stopped_at_events"] == {"n": 0}
+
+
+def test_a_stop_label_that_contradicts_the_gps_is_not_an_arrival() -> None:
+    # Reports STOPPED_AT the stop at 3,000 m while its GPS has it 1,000 m along the route (the nearest stop is
+    # the one at 1,000 m): the label runs ahead of the vehicle, so it says nothing about arriving at 3,000 m.
+    tt = trip([0, 60, 120, 180, 240, 300], [0, 600, 1000, 1500, 2400, 3000], [(120, 2)])
+    errors, _ = stop_event_errors([tt], TH)
+    assert errors.size == 0

@@ -12,7 +12,11 @@ measure the interpolation error, not GPS error or a mislabeled trip, and every p
    before it must be short of the stop radius. Otherwise the report says how long the vehicle had been
    sitting there (repeat reports during a dwell, or a vehicle that parked by the stop and only later
    said STOPPED_AT), which is dwell time, not estimation error: on Nov 18 that put a 2-hour "error" in
-   the tail. The report comes at or after the true arrival, so a small negative median is expected.
+   the tail. A report also counts only when the stop it names is the trip's stop nearest the vehicle's own
+   GPS position at that moment: some vehicles' stop labels run ahead of the vehicle (route 602 on
+   Nov 24 reported STOPPED_AT its last stop while 18 km short of it), and such a report isn't an
+   arrival at that stop. The report comes at or after the true arrival, so a small negative median is
+   expected.
 """
 
 from __future__ import annotations
@@ -60,6 +64,8 @@ def stop_event_errors(tracks: list[TripTrack], th: Thresholds) -> tuple[np.ndarr
             k = int(np.searchsorted(t, ts))
             if k == 0 or a[k - 1] >= targets[idx]:  # not a fresh arrival: already at the stop before
                 continue
+            if k >= len(t) or t[k] != ts or int(np.argmin(np.abs(tt.stop_dist - a[k]))) != idx:
+                continue  # the label disagrees with the vehicle's GPS about which stop it is at
             keep = t != ts
             est, gap = crossing_times(Track(t[keep], a[keep]), targets[idx : idx + 1])
             if not np.isnan(est[0]) and gap[0] <= th.max_interp_gap_s:
