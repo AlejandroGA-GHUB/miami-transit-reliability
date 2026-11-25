@@ -1,0 +1,277 @@
+// What Explore can show for each choice of metric, scope, breakdown and period, and the figures themselves.
+// Pure functions over the loaded site files, so every combination is testable without rendering.
+import { addDays, compareRouteKeys, directionLabel, MODE_LABEL } from "./format";
+import { basisOf, METRIC, type MetricDef, type MetricId, valueOf } from "./metrics";
+import type { BarGroup, DailySeries, ResultData } from "./components/MetricResult";
+import type { AggregateKey, Frequent, Mode, Overview, RouteDetail, SiteIndex, WindowKey } from "./types";
+
+export type ScopeKey = "ALL" | "ALL_BUS" | "ALL_RAIL" | "ALL_MOVER" | "modes" | "routes";
+export type By = "day" | "time_of_day" | "direction" | "ranking";
+export type Period = WindowKey | "all";
+
+export const SCOPES: ScopeKey[] = ["ALL", "ALL_BUS", "ALL_RAIL", "ALL_MOVER", "modes", "routes"];
+export const BYS: By[] = ["day", "time_of_day", "direction", "ranking"];
+export const PERIODS: Period[] = ["1d", "7d", "30d", "all"];
+export const MAX_ROUTES = 3;
+
+export const SCOPE_LABEL: Record<ScopeKey, string> = {
+  ALL: "All tracked service",
+  ALL_BUS: "Metrobus",
+  ALL_RAIL: "Metrorail",
+  ALL_MOVER: "Metromover",
+  modes: "Compare modes",
+  routes: "Pick routes",
+};
+export const BY_LABEL: Record<By, string> = {
+  day: "By day",
+  time_of_day: "By time of day",
+  direction: "By direction",
+  ranking: "Rank routes",
+};
+export const PERIOD_LABEL: Record<Period, string> = { "1d": "Latest day", "7d": "7 days", "30d": "30 days", all: "All dates" };
+
+const MODE_KEYS: { key: AggregateKey; mode: Mode }[] = [
+  { key: "ALL_BUS", mode: "bus" },
+  { key: "ALL_RAIL", mode: "rail" },
+  { key: "ALL_MOVER", mode: "mover" },
+];
+export const MODE_SERIES_COLOR: Record<string, string> = {
+  ALL: "--series-1",
+  ALL_BUS: "--series-1",
+  ALL_RAIL: "--series-2",
+  ALL_MOVER: "--series-3",
+};
+/** Route slots keep their color while selected: removing one route doesn't repaint the others. */
+export const SLOT_COLOR = ["--series-1", "--series-2", "--series-3"];
+
+export interface ExploreState {
+  metric: MetricId;
+  scope: ScopeKey;
+  /** MAX_ROUTES slots; "" = empty slot. */
+  routes: string[];
+  period: Period;
+  by: By;
+}
+
+export interface ExploreData {
+  index: SiteIndex;
+  overview: Overview;
+  frequent?: Frequent | null;
+  routeFiles: Record<string, RouteDetail | undefined>;
+}
+
+function selectedRoutes(s: ExploreState): string[] {
+  return s.routes.filter(Boolean);
+}
+
+function routeMode(index: SiteIndex, key: string): Mode | undefined {
+  return index.routes.find((r) => r.key === key)?.mode;
+}
+
+/** Why a metric can't be shown for this scope at all (shown on the metric option). */
+export function metricUnavailable(m: MetricDef, s: ExploreState, index: SiteIndex): string | undefined {
+  if (m.busOnly && (s.scope === "ALL_RAIL" || s.scope === "ALL_MOVER")) return "buses only";
+  const routes = selectedRoutes(s);
+  if (m.busOnly && s.scope === "routes" && routes.length > 0 && routes.every((k) => routeMode(index, k) !== "bus")) {
+    return "buses only";
+  }
+  if (m.source === "route_daily" && s.scope !== "routes") return "pick a route";
+  if (m.id === "excess_wait_s" && s.scope !== "routes") return "pick a route";
+  return undefined;
+}
+
+/** Why a breakdown can't be shown for this metric and scope (shown on the breakdown option). */
+export function byUnavailable(by: By, m: MetricDef, s: ExploreState): string | undefined {
+  const routes = selectedRoutes(s);
+  switch (by) {
+    case "day":
+      if (m.source === "trip_detail") return "no daily figures";
+      if (m.source === "headways" && s.scope !== "routes") return "pick a route";
+      if (m.source === "headways" && routes.length > 1) return "one route at a time";
+      return undefined;
+    case "time_of_day":
+      if (m.source === "route_daily" || m.source === "headways") return "by day only";
+      return undefined;
+    case "direction":
+      if (s.scope !== "routes") return "pick a route";
+      if (m.source === "route_daily" || m.source === "headways") return "by day only";
+      return undefined;
+    case "ranking":
+      if (s.scope === "routes" || s.scope === "modes") return "choose all service or one mode";
+      if (m.source === "trip_detail" || m.source === "route_daily" || m.id === "excess_wait_s") return "not ranked";
+      if (m.id === "judged_share") return "not ranked";
+      return undefined;
+  }
+}
+
+/** Why a period can't be used with this breakdown. */
+export function periodUnavailable(p: Period, by: By, m: MetricDef): string | undefined {
+  if (by === "day" && p === "1d") return "one day has no trend";
+  if (by !== "day" && p === "all") return "by day only";
+  if (by === "ranking" && m.source === "headways" && p !== "7d") return "7 days only";
+  return undefined;
+}
+
+/** Moves an impossible combination to the nearest possible one, so the view always shows something. */
+export function normalize(s: ExploreState, index: SiteIndex): ExploreState {
+  let next = { ...s, routes: [...s.routes, "", "", ""].slice(0, MAX_ROUTES) };
+  const m = METRIC[next.metric];
+  if (metricUnavailable(m, next, index)) next = { ...next, metric: "unobserved_rate" };
+  const metric = METRIC[next.metric];
+  if (byUnavailable(next.by, metric, next)) {
+    const by = BYS.find((b) => !byUnavailable(b, metric, next));
+    if (by) next = { ...next, by };
+  }
+  if (periodUnavailable(next.period, next.by, metric)) {
+    const period = (["30d", "7d", "1d", "all"] as Period[]).find((p) => !periodUnavailable(p, next.by, metric));
+    if (period) next = { ...next, period };
+  }
+  return next;
+}
+
+/** Dates of the period, oldest first. */
+export function periodDates(index: SiteIndex, p: Period): string[] {
+  if (p === "all") return index.dates;
+  const days = p === "1d" ? 1 : p === "7d" ? 7 : 30;
+  const start = addDays(index.latest_date, -(days - 1));
+  return index.dates.filter((d) => d >= start);
+}
+
+interface ScopeItem {
+  id: string;
+  label: string;
+  color: string;
+  aggregate?: AggregateKey;
+  route?: string;
+}
+
+export function scopeItems(s: ExploreState): ScopeItem[] {
+  if (s.scope === "modes") {
+    return MODE_KEYS.map(({ key, mode }) => ({ id: key, label: MODE_LABEL[mode], color: MODE_SERIES_COLOR[key]!, aggregate: key }));
+  }
+  if (s.scope === "routes") {
+    return s.routes
+      .map((k, slot) => ({ k, slot }))
+      .filter(({ k }) => k)
+      .map(({ k, slot }) => ({ id: k, label: `Route ${k}`, color: SLOT_COLOR[slot]!, route: k }));
+  }
+  return [{ id: s.scope, label: SCOPE_LABEL[s.scope], color: MODE_SERIES_COLOR[s.scope]!, aggregate: s.scope }];
+}
+
+const WINDOW_OF: Record<Exclude<Period, "all">, WindowKey> = { "1d": "1d", "7d": "7d", "30d": "30d" };
+
+/** The figures for a valid state. */
+export function buildResult(s: ExploreState, d: ExploreData): ResultData {
+  const m = METRIC[s.metric];
+  const items = scopeItems(s);
+  if (s.by === "day") {
+    const dates = periodDates(d.index, s.period);
+    if (m.source === "headways") {
+      const route = items[0]?.route ? d.routeFiles[items[0].route] : undefined;
+      const directions = [...new Set((route?.headways ?? []).map((h) => h.direction_id))].sort();
+      const series: DailySeries[] = directions.map((dir, i) => {
+        const byDate = new Map((route?.headways ?? []).filter((h) => h.direction_id === dir).map((h) => [h.service_date, h]));
+        return {
+          id: dir ?? "none",
+          label: directionLabel(dir),
+          color: SLOT_COLOR[i % SLOT_COLOR.length]!,
+          values: dates.map((date) => valueOf(m, byDate.get(date))),
+          basis: dates.map((date) => basisOf(m, byDate.get(date))),
+        };
+      });
+      return { kind: "daily", dates, series };
+    }
+    const series: DailySeries[] = items.map((it) => {
+      if (it.aggregate) {
+        const byDate = new Map(d.overview.daily.map((x) => [x.service_date, x.modes[it.aggregate!]]));
+        return {
+          ...it,
+          values: dates.map((date) => valueOf(m, byDate.get(date))),
+          basis: dates.map((date) => basisOf(m, byDate.get(date))),
+        };
+      }
+      const byDate = new Map((d.routeFiles[it.route!]?.daily ?? []).map((x) => [x.service_date, x]));
+      return {
+        ...it,
+        values: dates.map((date) => valueOf(m, byDate.get(date))),
+        basis: dates.map((date) => basisOf(m, byDate.get(date))),
+      };
+    });
+    return { kind: "daily", dates, series };
+  }
+
+  const w = WINDOW_OF[s.period as Exclude<Period, "all">] ?? "30d";
+  if (s.by === "time_of_day" || s.by === "direction") {
+    const groups: BarGroup[] = items.map((it) => {
+      const detail = it.aggregate ? d.overview.trip_detail[w]?.[it.aggregate] : d.routeFiles[it.route!]?.trip_detail[w];
+      const rows =
+        s.by === "time_of_day"
+          ? (detail?.time_of_day ?? []).map((b) => ({ id: b.band, name: b.label, text: b.label, value: valueOf(m, b), basis: basisOf(m, b) }))
+          : (detail?.directions ?? []).map((x) => ({
+              id: x.direction_id ?? "none",
+              name: directionLabel(x.direction_id),
+              text: directionLabel(x.direction_id),
+              value: valueOf(m, x),
+              basis: basisOf(m, x),
+            }));
+      return { id: it.id, label: it.label, rows };
+    });
+    return { kind: "bars", groups, rowHeader: s.by === "time_of_day" ? "Scheduled start" : "Direction" };
+  }
+
+  // Ranking of the routes in the scope, worst first.
+  const mode = MODE_KEYS.find((x) => x.key === s.scope)?.mode;
+  const inScope = (key: string) => mode === undefined || routeMode(d.index, key) === mode;
+  const sign = m.better === "lower" ? -1 : 1;
+  if (m.source === "headways") {
+    const rows = (d.frequent?.route_directions ?? [])
+      .filter((r) => inScope(r.key) && r.window_7d.headways > 0)
+      .map((r) => {
+        const v = r.window_7d[m.id as "bunching_rate" | "gap_rate"] ?? null;
+        const id = `${r.key}/${r.direction_id ?? ""}`;
+        const text = `${r.key} · ${directionLabel(r.direction_id)}`;
+        return { id, name: text, text, value: v, basis: basisOf(m, r.window_7d) };
+      })
+      .filter((r) => r.value !== null)
+      .sort((a, b) => sign * ((a.value ?? 0) - (b.value ?? 0)) || compareRouteKeys(a.id, b.id));
+    return { kind: "bars", groups: [{ id: "rank", label: "Routes", rows }], rowHeader: "Route and direction" };
+  }
+  const minJudged = d.overview.rank_min_judged;
+  const rows = d.overview.windows[w].routes
+    .filter((r) => inScope(r.key) && r.judged >= minJudged)
+    .map((r) => ({ id: r.key, name: r.key, text: r.key, value: valueOf(m, r), basis: basisOf(m, r) }))
+    .filter((r) => r.value !== null)
+    .sort((a, b) => sign * ((a.value ?? 0) - (b.value ?? 0)) || compareRouteKeys(a.id, b.id));
+  return { kind: "bars", groups: [{ id: "rank", label: "Routes", rows }], rowHeader: "Route" };
+}
+
+export interface Headline {
+  id: string;
+  label: string;
+  value: number | null;
+  basis: string | null;
+}
+
+/** The period's single figure for each scope item, shown above the chart. */
+export function headlines(s: ExploreState, d: ExploreData): Headline[] {
+  const m = METRIC[s.metric];
+  if (s.period === "all" || m.source === "route_daily") return [];
+  const w = s.period;
+  return scopeItems(s).map((it) => {
+    let row: object | null | undefined;
+    if (m.source === "headways") {
+      const hs = (d.routeFiles[it.route ?? ""]?.headways ?? []).filter((h) => periodDates(d.index, w).includes(h.service_date));
+      const headways = hs.reduce((a, h) => a + h.headways, 0);
+      const bunched = hs.reduce((a, h) => a + h.bunched, 0);
+      const gaps = hs.reduce((a, h) => a + h.gaps, 0);
+      row = headways
+        ? { headways, bunched, gaps, bunching_rate: bunched / headways, gap_rate: gaps / headways }
+        : null;
+    } else if (m.source === "trip_detail") {
+      row = it.aggregate ? d.overview.trip_detail[w]?.[it.aggregate]?.totals : d.routeFiles[it.route!]?.trip_detail[w]?.totals;
+    } else {
+      row = it.aggregate ? d.overview.windows[w].modes[it.aggregate] : d.routeFiles[it.route!]?.windows[w];
+    }
+    return { id: it.id, label: it.label, value: valueOf(m, row as never), basis: basisOf(m, row as never) };
+  });
+}

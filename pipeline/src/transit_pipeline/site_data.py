@@ -7,8 +7,10 @@ judged trips, and the share of tracked trips that could be judged.
 
 Files, under {out}/{agency}/:
   index.json         dates, routes, thresholds (for the methodology page)
-  overview.json      system and mode summaries for the latest day / 7 / 30 days, per-route summaries, daily series
-  routes/{slug}.json one route: daily series, direction and time-of-day splits, unobserved trips, headways
+  overview.json      system and mode summaries for the latest day / 7 / 30 days, per-route summaries, daily series,
+                     and trip detail per window (time of day, on time, cancellation notice, "canceled, then ran")
+  routes/{slug}.json one route: daily series, trip detail per window (time of day, direction), a list of its
+                     unobserved, canceled and canceled-then-ran trips, headways
   frequent.json      frequent route-directions: daily headway, bunching, gap and excess-wait figures
   feed-health.json   per date: collector coverage, decode failures, unmatched trips, accuracy, check flags
 
@@ -35,9 +37,9 @@ from .publish import processed_key, published_dates
 from .run import run_record_path
 from .storage import Store
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 WINDOWS = {"1d": 1, "7d": 7, "30d": 30}
-TRIP_DETAIL_DAYS = 30  # direction / time-of-day splits and the unobserved-trip list cover this many days
+TRIP_DETAIL_DAYS = 30  # trip detail (time of day, direction, cancellation notice) and trip lists cover this many days
 RANK_MIN_JUDGED = 20  # routes with fewer judged trips in a window aren't ranked best/worst
 MODE_OF_ROUTE_TYPE = {"3": "bus", "1": "rail", "2": "rail", "0": "mover"}
 # Time-of-day bands by local scheduled start (hours from the service day's midnight; after midnight = night).
@@ -51,6 +53,16 @@ BANDS = (
 )
 TRIP_COUNTS = ("scheduled", "observed", "canceled", "unobserved", "no_data", "not_tracked", "unobserved_seen_briefly")
 OTP_COUNTS = ("timepoints_judged", "on_time", "early", "late")
+# Canceled trips by how long before the scheduled start the feed first showed the cancellation. The observation
+# window opens an hour before the day's first trip, so "1 hour or more" is always observable.
+NOTICE_COUNTS = (
+    "canceled_notice_1h_plus",
+    "canceled_notice_15_60m",
+    "canceled_notice_under_15m",
+    "canceled_after_start",
+)
+DETAIL_COUNTS = (*TRIP_COUNTS, "canceled_then_ran", *NOTICE_COUNTS, *OTP_COUNTS)
+AGGREGATE_ROUTE_TYPES = {SYSTEM: None, **MODES}
 HEADWAY_COLS = (
     "scheduled_headway_median_s", "headways", "headways_excluded", "observed_headway_median_s", "bunched", "gaps",
     "bunching_rate", "gap_rate", "excess_wait_s", "observed_share", "low_coverage",
@@ -98,19 +110,23 @@ def load_processed(store: Store, agency: str, trip_days: int = TRIP_DETAIL_DAYS)
         )
     for d in dates[-trip_days:]:
         t = _parquet(store, processed_key(agency, f"trips/service_date={d}/part.parquet"))
+        a = _parquet(store, processed_key(agency, f"arrivals/service_date={d}/part.parquet"))
+        otp = (
+            a.filter(pl.col("otp_class").is_not_null())
+            .group_by("trip_id")
+            .agg(
+                pl.len().alias("timepoints_judged"),
+                *((pl.col("otp_class") == c).sum().alias(c) for c in ("on_time", "early", "late")),
+            )
+        )
         trips.append(
             t.select(
-                "service_date",
-                "trip_id",
-                "route_short_name",
-                "route_id",
-                "route_type",
-                "direction_id",
-                "start_utc",
-                "status",
-                "seen_briefly",
-            ).with_columns(key)  # fmt: skip
-        )
+                "service_date", "trip_id", "route_short_name", "route_id", "route_type", "direction_id",
+                "start_utc", "status", "seen_briefly", "canceled_in_feed", "canceled_first_seen_utc",
+            )
+            .join(otp, on="trip_id", how="left")
+            .with_columns(key, *(pl.col(c).fill_null(0).cast(pl.Int64) for c in OTP_COUNTS))
+        )  # fmt: skip
     return Processed(
         dates=dates,
         runs=runs,
@@ -159,6 +175,28 @@ def summarize_trips(trips: pl.DataFrame, by: list[str]) -> pl.DataFrame:
     return _with_rates(agg, 1).sort(by)
 
 
+def summarize_trip_detail(trips: pl.DataFrame, by: list[str], min_timepoints: int) -> pl.DataFrame:
+    """Trip-status counts plus what only the trips table knows: on-time counts at timepoints (observed trips),
+    canceled trips by how much notice the feed gave, and trips shown canceled that ran anyway."""
+    s = pl.col("status")
+    canceled = s == "canceled"
+    notice = (pl.col("start_utc") - pl.col("canceled_first_seen_utc")).dt.total_seconds()
+    observed = s == "observed"
+    agg = trips.group_by(by).agg(
+        pl.len().alias("scheduled"),
+        *((s == name).sum().alias(name) for name in ("observed", "canceled", "unobserved", "no_data", "not_tracked")),
+        ((s == "unobserved") & pl.col("seen_briefly")).sum().alias("unobserved_seen_briefly"),
+        (observed & pl.col("canceled_in_feed")).sum().alias("canceled_then_ran"),
+        (canceled & (notice >= 3600)).sum().alias("canceled_notice_1h_plus"),
+        (canceled & (notice >= 900) & (notice < 3600)).sum().alias("canceled_notice_15_60m"),
+        (canceled & (notice >= 0) & (notice < 900)).sum().alias("canceled_notice_under_15m"),
+        (canceled & (notice < 0)).sum().alias("canceled_after_start"),
+        *(pl.when(observed).then(pl.col(c)).otherwise(0).sum().alias(c) for c in OTP_COUNTS),
+        pl.col("service_date").n_unique().alias("days"),
+    )
+    return _with_rates(agg, min_timepoints).sort(by)
+
+
 def _band_expr() -> pl.Expr:
     """Band of each trip's local scheduled start; hours count from the service day's midnight (25 = 1 AM next day)."""
     hours = (pl.col("start_local").dt.date() - pl.col("service_date")).dt.total_days() * 24 + pl.col(
@@ -196,6 +234,28 @@ def _records(df: pl.DataFrame, drop: tuple[str, ...] = ()) -> list[dict]:
 
 def slug(key: str) -> str:
     return re.sub(r"[^A-Za-z0-9_-]", "_", key)
+
+
+def _bands(df: pl.DataFrame) -> list[dict]:
+    order = {name: i for i, (name, *_) in enumerate(BANDS)}
+    labels = {name: label for name, label, *_ in BANDS}
+    rows = ({**x, "label": labels[x["band"]]} for x in _records(df) if x["band"] is not None)
+    return sorted(rows, key=lambda x: order[x["band"]])
+
+
+def trip_detail(trips: pl.DataFrame, min_timepoints: int, *, directions: bool) -> dict | None:
+    """Totals and time-of-day split (and direction split for one route) of a window's trips, or None if empty."""
+    if trips.is_empty():
+        return None
+    out = {
+        "totals": _records(
+            summarize_trip_detail(trips.with_columns(_one=pl.lit(1)), ["_one"], min_timepoints), ("_one",)
+        )[0],
+        "time_of_day": _bands(summarize_trip_detail(trips, ["band"], min_timepoints)),
+    }
+    if directions:
+        out["directions"] = _records(summarize_trip_detail(trips, ["direction_id"], min_timepoints))
+    return out
 
 
 def under_review(day: pl.DataFrame, routes: list[str]) -> dict | None:
@@ -244,12 +304,30 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
             "modes": {r["key"]: r for r in _records(modes)},
             "routes": _records(per_route.filter(pl.col("scheduled") > pl.col("not_tracked"))),
         }
+    trips = p.trips.with_columns(start_local=pl.col("start_utc").dt.convert_time_zone(tz.key)).with_columns(
+        _band_expr()
+    )
+
+    def trip_window(t: pl.DataFrame, n: int) -> pl.DataFrame:
+        return t.filter(pl.col("service_date") >= end - timedelta(days=n - 1))
+
+    overview_detail = {}
+    for name, n in WINDOWS.items():
+        wt = trip_window(trips, n).filter(pl.col("status") != "not_tracked")  # as daily_metrics' aggregate rows
+        overview_detail[name] = {}
+        for agg_key, types in AGGREGATE_ROUTE_TYPES.items():
+            sel = wt if types is None else wt.filter(pl.col("route_type").is_in(types))
+            detail = trip_detail(sel, min_tp, directions=False)
+            if detail is not None:
+                overview_detail[name][agg_key] = detail
     daily_modes = summarize_metrics(m.filter(pl.col("route_id").is_in(aggregates)), ["service_date", "key"], min_tp)
     overview = {
         "latest_date": end,
         "rank_min_judged": RANK_MIN_JUDGED,
         "under_review": under_review(m.filter(pl.col("service_date") == end), latest.get("routes_needing_review", [])),
         "windows": overview_windows,
+        "trip_detail_days": trips["service_date"].n_unique(),
+        "trip_detail": overview_detail,
         "daily": [
             {"service_date": d, "modes": {r["key"]: r for r in _records(g, ("service_date",))}}
             for (d,), g in daily_modes.group_by("service_date", maintain_order=True)
@@ -262,9 +340,6 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
         .group_by("key", maintain_order=True)
         .agg(pl.col("route_type").last(), (pl.col("scheduled") > pl.col("not_tracked")).any().alias("tracked"))
         .sort("key")
-    )
-    trips = p.trips.with_columns(start_local=pl.col("start_utc").dt.convert_time_zone(tz.key)).with_columns(
-        _band_expr()
     )
     headways = p.headways
     routes_index, route_files = [], {}
@@ -289,10 +364,16 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
             how="left",
         )
         rt = trips.filter(pl.col("key") == k)
-        tod = summarize_trips(rt, ["band"])
-        order = {name: i for i, (name, *_) in enumerate(BANDS)}
-        labels = {name: label for name, label, *_ in BANDS}
-        unobserved = rt.filter(pl.col("status") == "unobserved").sort("service_date", "start_utc", "trip_id")
+        listed = rt.with_columns(
+            kind=pl.when(pl.col("status") == "unobserved")
+            .then(pl.lit("unobserved"))
+            .when(pl.col("status") == "canceled")
+            .then(pl.lit("canceled"))
+            .when((pl.col("status") == "observed") & pl.col("canceled_in_feed"))
+            .then(pl.lit("canceled_then_ran")),
+            notice_s=(pl.col("start_utc") - pl.col("canceled_first_seen_utc")).dt.total_seconds(),
+        ).filter(pl.col("kind").is_not_null())
+        listed = listed.sort("service_date", "start_utc", "trip_id")
         route_files[f] = {
             "key": k,
             "long_name": p.route_names.get(k) or None,
@@ -302,19 +383,20 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
             "daily": _records(daily.sort("service_date")),
             "windows": {name: _window_summary(rm, end, n, min_tp) for name, n in WINDOWS.items()},
             "trip_detail_days": rt["service_date"].n_unique(),
-            "directions": _records(summarize_trips(rt, ["direction_id"])),
-            "time_of_day": sorted(
-                ({**x, "label": labels[x["band"]]} for x in _records(tod)), key=lambda x: order[x["band"]]
-            ),
-            "unobserved_trips": [
+            "trip_detail": {
+                name: trip_detail(trip_window(rt, n), min_tp, directions=True) for name, n in WINDOWS.items()
+            },
+            "trip_list": [
                 {
                     "service_date": x["service_date"],
                     "trip_id": x["trip_id"],
                     "direction_id": x["direction_id"],
                     "start_local": x["start_local"],
+                    "kind": x["kind"],
                     "seen_briefly": x["seen_briefly"],
+                    "notice_s": x["notice_s"] if x["kind"] != "unobserved" else None,
                 }
-                for x in _records(unobserved)
+                for x in _records(listed)
             ],
             "headways": _records(
                 headways.filter(pl.col("key") == k)

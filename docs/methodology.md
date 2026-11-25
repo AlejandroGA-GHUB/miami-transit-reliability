@@ -147,8 +147,8 @@ logged into the wrong trip. **Every published accuracy figure says it isn't inde
    true arrival, so a small negative median is expected. First stops are skipped (layovers).
 
 The figures are the median and 90th percentile of the absolute error, the maximum, the median signed
-error and the number of comparisons. They are reported per day in the run record and on the Feed health
-page.
+error and the number of comparisons. They are reported per day in the run record and on the Data quality
+page (Accuracy tab).
 
 ## 8. Checks before publishing
 

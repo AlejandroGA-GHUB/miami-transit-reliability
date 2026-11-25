@@ -1,0 +1,236 @@
+// Every figure the site can show, defined once: what it means, how to format it, which way is better, and where
+// it exists. Pages build their controls from this list, so a metric is either selectable or shown disabled with
+// the reason, never silently missing.
+import { count, duration, pct } from "./format";
+import type { HeadwayDay, Summary, Thresholds, TripDetailSummary } from "./types";
+
+export type MetricGroup = "service" | "punctuality" | "waits" | "quality";
+
+export const GROUP_LABEL: Record<MetricGroup, string> = {
+  service: "Did the trip run?",
+  punctuality: "Was it on time?",
+  waits: "How long was the wait?",
+  quality: "How complete is the data?",
+};
+
+export type MetricId =
+  | "unobserved_rate"
+  | "canceled_rate"
+  | "observed_rate"
+  | "canceled_then_ran"
+  | "judged_share"
+  | "on_time_rate"
+  | "early_rate"
+  | "late_rate"
+  | "median_delay_s"
+  | "bunching_rate"
+  | "gap_rate"
+  | "excess_wait_s";
+
+/** Where a metric's numbers come from, which decides the views it supports. */
+export type MetricSource =
+  | "summary" // trip and on-time counts: daily, per window, per route, by time of day and direction
+  | "trip_detail" // trip table only (last 30 days): totals, time of day, direction; no daily series
+  | "route_daily" // per-route daily figures only
+  | "headways"; // frequent route-directions only
+
+export interface MetricDef {
+  id: MetricId;
+  label: string;
+  group: MetricGroup;
+  source: MetricSource;
+  kind: "rate" | "count" | "seconds";
+  better: "lower" | "higher";
+  /** Only buses are judged on time; other modes are measured by headways. */
+  busOnly?: boolean;
+  /** One or two sentences shown behind the ⓘ marker, quoting the published thresholds. */
+  about: string | ((t: Thresholds) => string);
+}
+
+export const METRICS: readonly MetricDef[] = [
+  {
+    id: "unobserved_rate",
+    label: "Trips unobserved",
+    group: "service",
+    source: "summary",
+    kind: "rate",
+    better: "lower",
+    about:
+      "Scheduled trips that never appeared in the real-time feed and weren't canceled in it. This is an upper bound on trips that didn't run: a bus with its tracker off looks the same.",
+  },
+  {
+    id: "canceled_rate",
+    label: "Trips canceled",
+    group: "service",
+    source: "summary",
+    kind: "rate",
+    better: "lower",
+    about: "Scheduled trips the feed marked canceled and that never ran.",
+  },
+  {
+    id: "observed_rate",
+    label: "Trips observed",
+    group: "service",
+    source: "summary",
+    kind: "rate",
+    better: "higher",
+    about: (t) =>
+      `Scheduled trips seen running in the real-time feed: reported in at least ${t.min_reports} different minutes while moving along the route.`,
+  },
+  {
+    id: "canceled_then_ran",
+    label: "Shown canceled, then ran",
+    group: "service",
+    source: "trip_detail",
+    kind: "count",
+    better: "lower",
+    about:
+      "Trips the feed showed as canceled at some point that ran anyway. They count as normal trips everywhere else; this is context for riders who saw the cancellation.",
+  },
+  {
+    id: "on_time_rate",
+    label: "On time",
+    group: "punctuality",
+    source: "summary",
+    kind: "rate",
+    better: "higher",
+    busOnly: true,
+    about: (t) =>
+      `Departures from timepoint stops between ${minutes(t.on_time_early_s)} early and ${minutes(t.on_time_late_s)} late, estimated from vehicle positions. Buses only.`,
+  },
+  {
+    id: "late_rate",
+    label: "Late",
+    group: "punctuality",
+    source: "summary",
+    kind: "rate",
+    better: "lower",
+    busOnly: true,
+    about: (t) => `Timepoint departures more than ${minutes(t.on_time_late_s)} after the schedule. Buses only.`,
+  },
+  {
+    id: "early_rate",
+    label: "Early",
+    group: "punctuality",
+    source: "summary",
+    kind: "rate",
+    better: "lower",
+    busOnly: true,
+    about: (t) =>
+      `Timepoint departures more than ${minutes(t.on_time_early_s)} before the schedule. A bus that leaves early can be missed by riders who arrive on time. Buses only.`,
+  },
+  {
+    id: "median_delay_s",
+    label: "Median delay",
+    group: "punctuality",
+    source: "route_daily",
+    kind: "seconds",
+    better: "lower",
+    busOnly: true,
+    about: "The middle delay at timepoints on a day (half the departures were later). One route at a time, by day.",
+  },
+  {
+    id: "bunching_rate",
+    label: "Bunched",
+    group: "waits",
+    source: "headways",
+    kind: "rate",
+    better: "lower",
+    about: (t) =>
+      `On frequent routes, gaps between consecutive vehicles shorter than ${t.bunch_ratio} times the scheduled headway: vehicles arriving in pairs.`,
+  },
+  {
+    id: "gap_rate",
+    label: "Long gaps",
+    group: "waits",
+    source: "headways",
+    kind: "rate",
+    better: "lower",
+    about: (t) => `On frequent routes, gaps between consecutive vehicles longer than ${t.gap_ratio} times the scheduled headway.`,
+  },
+  {
+    id: "excess_wait_s",
+    label: "Excess wait",
+    group: "waits",
+    source: "headways",
+    kind: "seconds",
+    better: "lower",
+    about:
+      "On frequent routes, how much longer a rider arriving at random waits than the schedule promises, from the observed gaps between vehicles.",
+  },
+  {
+    id: "judged_share",
+    label: "Trips judged",
+    group: "quality",
+    source: "summary",
+    kind: "rate",
+    better: "higher",
+    about: (t) =>
+      `Share of tracked trips the collector had enough data to judge. Below ${pct(t.min_day_coverage, 0)}, figures for the period are marked partial.`,
+  },
+];
+
+export const METRIC = Object.fromEntries(METRICS.map((m) => [m.id, m])) as Record<MetricId, MetricDef>;
+export const METRIC_IDS = METRICS.map((m) => m.id);
+
+function minutes(s: number): string {
+  const m = s / 60;
+  return `${m} minute${m === 1 ? "" : "s"}`;
+}
+
+export function aboutText(m: MetricDef, t: Thresholds): string {
+  return typeof m.about === "string" ? m.about : m.about(t);
+}
+
+export function formatMetric(m: MetricDef, v: number | null | undefined): string {
+  if (m.kind === "rate") return pct(v);
+  if (m.kind === "seconds") return duration(v);
+  return count(v);
+}
+
+/** The axis format: whole percents on rate charts. */
+export function axisFormat(m: MetricDef): (v: number) => string {
+  if (m.kind === "rate") return (v) => pct(v, 0);
+  if (m.kind === "seconds") return (v) => duration(v);
+  return (v) => count(Math.round(v));
+}
+
+type Countable = Partial<Summary & TripDetailSummary & HeadwayDay>;
+
+/** The metric's value from any summary-like row (null when the row doesn't carry it or it can't be computed). */
+export function valueOf(m: MetricDef, row: Countable | null | undefined): number | null {
+  if (!row) return null;
+  const v = (row as Record<string, unknown>)[m.id];
+  return typeof v === "number" ? v : null;
+}
+
+/** "312 of 4,880 trips" style detail behind a rate, when the row has the counts. */
+export function basisOf(m: MetricDef, row: Countable | null | undefined): string | null {
+  if (!row) return null;
+  const trips = (n: number | undefined) => `${count(n)} of ${count(row.judged)} trips`;
+  const tps = (n: number | undefined) => `${count(n)} of ${count(row.timepoints_judged)} departures`;
+  switch (m.id) {
+    case "unobserved_rate":
+      return row.judged !== undefined ? trips(row.unobserved) : null;
+    case "canceled_rate":
+      return row.judged !== undefined ? trips(row.canceled) : null;
+    case "observed_rate":
+      return row.judged !== undefined ? trips(row.observed) : null;
+    case "on_time_rate":
+      return row.timepoints_judged !== undefined ? tps(row.on_time) : null;
+    case "late_rate":
+      return row.timepoints_judged !== undefined ? tps(row.late) : null;
+    case "early_rate":
+      return row.timepoints_judged !== undefined ? tps(row.early) : null;
+    case "judged_share":
+      return row.judged !== undefined && row.scheduled !== undefined
+        ? `${count(row.judged)} of ${count((row.scheduled ?? 0) - (row.not_tracked ?? 0))} tracked trips`
+        : null;
+    case "bunching_rate":
+      return row.headways !== undefined ? `${count(row.bunched)} of ${count(row.headways)} gaps` : null;
+    case "gap_rate":
+      return row.headways !== undefined ? `${count(row.gaps)} of ${count(row.headways)} gaps` : null;
+    default:
+      return null;
+  }
+}

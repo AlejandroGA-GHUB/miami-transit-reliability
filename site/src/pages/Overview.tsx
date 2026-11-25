@@ -1,155 +1,200 @@
-import { useState } from "react";
-import { LineChart } from "../components/LineChart";
-import { ChartFigure, DataTable, MeterList, StatTile, WindowPicker } from "../components/ui";
-import { count, dateLabel, MODE_LABEL, pct, rangeLabel } from "../format";
-import type { AggregateKey, Overview, SiteIndex, Summary, UnderReview, WindowKey } from "../types";
-import { CoverageBadge, judgedDetail, MODE_AGGREGATE, MODE_COLOR, routeMap, routeTitle } from "./common";
+// The light page: one mode at a time, four headline figures, and one trend chart that follows the selected
+// figure. Everything else lives in Explore, Routes and the route pages.
+import { ControlBar, Info, Panel, Segmented, Tile, ViewSwitch, type Option, type View } from "../components/controls";
+import { MetricResult } from "../components/MetricResult";
+import { MeterList, WINDOW_KEYS, WINDOW_LABEL } from "../components/ui";
+import { buildResult } from "../explore";
+import { count, dateLabel, pct, plural, rangeLabel } from "../format";
+import { aboutText, basisOf, formatMetric, METRIC, type MetricId } from "../metrics";
+import { href, pick, routeHref, type Query } from "../router";
+import type { AggregateKey, Overview, SiteIndex, TripDetailSummary, UnderReview, WindowKey } from "../types";
+import { CoverageBadge, routeMap, routeTitle } from "./common";
+import { exploreQuery } from "./Explore";
 
-const RANKED = 8;
+const MODES: Option<AggregateKey>[] = [
+  { value: "ALL_BUS", label: "Metrobus" },
+  { value: "ALL_RAIL", label: "Metrorail" },
+  { value: "ALL_MOVER", label: "Metromover" },
+  { value: "ALL", label: "All" },
+];
+const TILE_METRICS: MetricId[] = ["unobserved_rate", "canceled_rate", "on_time_rate", "judged_share"];
+const WATCH = 5;
 
-function UnderReviewNotice(props: { review: UnderReview }) {
+export function UnderReviewNotice(props: { review: UnderReview }) {
   const r = props.review;
   const list = r.routes.join(", ");
+  const one = r.routes.length === 1;
   return (
     <div className="notice">
-      On {dateLabel(r.service_date, true)}, {r.routes.length === 1 ? `route ${list}` : `routes ${list}`} had no trips
-      observed at all and {r.routes.length === 1 ? "is" : "are"} under review: the feed may not carry{" "}
-      {r.routes.length === 1 ? "it" : "them"}, or the service may not have run. Until checked,{" "}
-      {r.routes.length === 1 ? "its" : "their"} {count(r.trips)} trips count as unobserved. Without them, that day's
+      On {dateLabel(r.service_date, true)}, {one ? `route ${list}` : `routes ${list}`} had no trips observed at all and{" "}
+      {one ? "is" : "are"} under review: the feed may not carry {one ? "it" : "them"}, or the service may not have run.
+      Until checked, {one ? "its" : "their"} {count(r.trips)} trips count as unobserved. Without them, that day's
       unobserved rate was {pct(r.unobserved_rate_without)}.
     </div>
   );
 }
 
-export function OverviewView(props: { index: SiteIndex; overview: Overview; initialWindow?: WindowKey }) {
+export function OverviewView(props: { index: SiteIndex; overview: Overview; query?: Query; setQuery?: (q: Query) => void }) {
   const { index, overview } = props;
-  const [win, setWin] = useState<WindowKey>(props.initialWindow ?? "7d");
+  const query = props.query ?? {};
+  const setQuery = props.setQuery ?? (() => undefined);
+  const mode = pick(query, "mode", MODES.map((m) => m.value), "ALL_BUS");
+  const win = pick<WindowKey>(query, "period", WINDOW_KEYS, "7d");
+  const busOnly = mode === "ALL_RAIL" || mode === "ALL_MOVER";
+  let metric = pick<MetricId>(query, "metric", TILE_METRICS, "unobserved_rate");
+  if (busOnly && METRIC[metric].busOnly) metric = "unobserved_rate";
+  const view: View = query.view === "table" ? "table" : "chart";
+  const set = (patch: Query) => setQuery({ mode, period: win, metric, view, ...patch });
+
   const w = overview.windows[win];
-  const routes = routeMap(index);
-  const mode = (k: AggregateKey): Summary | undefined => w.modes[k];
-  const bus = mode("ALL_BUS");
-
-  const ranked = w.routes
-    .filter((r) => r.judged >= overview.rank_min_judged && r.unobserved_rate !== null)
-    .sort((a, b) => (b.unobserved_rate ?? 0) - (a.unobserved_rate ?? 0) || a.key.localeCompare(b.key));
-  const meter = (r: (typeof ranked)[number]) => ({
-    id: r.key,
-    name: <a href={`#/routes/${encodeURIComponent(r.key)}`}>{routeTitle(routes.get(r.key), r.key)}</a>,
-    value: r.unobserved_rate,
-    figure: pct(r.unobserved_rate),
-    sub: `${count(r.unobserved)} of ${count(r.judged)}`,
-  });
-  const worst = ranked.slice(0, RANKED);
-  const best = ranked.slice(-RANKED).reverse().filter((r) => !worst.includes(r));
-
-  const dates = overview.daily.map((d) => d.service_date);
-  const modeSeries = (Object.keys(MODE_AGGREGATE) as (keyof typeof MODE_AGGREGATE)[]).map((k) => ({
-    id: k,
-    label: MODE_LABEL[MODE_AGGREGATE[k]],
-    color: MODE_COLOR[MODE_AGGREGATE[k]],
-    values: overview.daily.map((d) => d.modes[k]?.unobserved_rate ?? null),
-  }));
-  const otp = overview.daily.map((d) => d.modes.ALL_BUS?.on_time_rate ?? null);
+  const summary = w.modes[mode];
+  const detail = overview.trip_detail[win]?.[mode]?.totals;
+  const m = METRIC[metric];
+  const trend = buildResult(
+    { metric, scope: mode, routes: ["", "", ""], period: "30d", by: "day" },
+    { index, overview, routeFiles: {} },
+  );
+  const modeName = MODES.find((x) => x.value === mode)?.label ?? "";
 
   return (
     <>
       <div className="page-head">
-        <h1>Overview</h1>
+        <h1>Is Miami-Dade transit running as scheduled?</h1>
         <p className="muted">
-          Scheduled trips compared with the public real-time feed, {rangeLabel(w.start, w.end)}. Latest service day:{" "}
+          Every scheduled trip compared with the county's public real-time feed. Latest service day:{" "}
           {dateLabel(overview.latest_date, true)}.
         </p>
       </div>
-      {overview.under_review && <UnderReviewNotice review={overview.under_review} />}
-      <div className="filters">
-        <WindowPicker value={win} onChange={setWin} />
-        <CoverageBadge summary={mode("ALL")} index={index} daysWithData={w.days_with_data} daysExpected={w.days_expected} />
+
+      <ControlBar>
+        <Segmented label="Mode" value={mode} options={MODES} onChange={(v) => set({ mode: v })} />
+        <Segmented
+          label="Period"
+          value={win}
+          options={WINDOW_KEYS.map((k) => ({ value: k, label: WINDOW_LABEL[k] }))}
+          onChange={(v) => set({ period: v })}
+        />
+      </ControlBar>
+
+      <div className="status-strip">
+        <span className="muted small">{rangeLabel(w.start, w.end)}</span>
+        <CoverageBadge summary={summary} index={index} daysWithData={w.days_with_data} daysExpected={w.days_expected} />
       </div>
+      {overview.under_review && <UnderReviewNotice review={overview.under_review} />}
 
       <div className="tiles">
-        <StatTile label="Bus trips unobserved" value={pct(bus?.unobserved_rate)} detail={judgedDetail(bus)} />
-        <StatTile
-          label="Buses on time at timepoints"
-          value={pct(bus?.on_time_rate)}
-          detail={bus ? `${count(bus.timepoints_judged)} timepoint departures judged` : undefined}
-        />
-        <StatTile label="Metrorail trips unobserved" value={pct(mode("ALL_RAIL")?.unobserved_rate)} detail={judgedDetail(mode("ALL_RAIL"))} />
-        <StatTile label="Metromover trips unobserved" value={pct(mode("ALL_MOVER")?.unobserved_rate)} detail={judgedDetail(mode("ALL_MOVER"))} />
+        {TILE_METRICS.map((id) => {
+          const t = METRIC[id];
+          return (
+            <Tile
+              key={id}
+              label={t.label}
+              value={formatMetric(t, summary?.[id as keyof typeof summary] as number | null | undefined)}
+              detail={basisOf(t, summary) ?? "No data in this period"}
+              disabled={busOnly && t.busOnly ? "Measured by headways for this mode" : undefined}
+              info={aboutText(t, index.thresholds)}
+              selected={id === metric}
+              onSelect={() => set({ metric: id })}
+            />
+          );
+        })}
       </div>
-      <p className="muted small">
-        Unobserved means a scheduled trip that never appeared in the real-time feed and wasn't marked canceled. It
-        doesn't prove the trip didn't run: a vehicle with a broken tracker looks the same. Bus trips canceled in the
-        feed: {pct(bus?.canceled_rate)} ({count(bus?.canceled)}).
-      </p>
+
+      <Panel
+        title={`${m.label}, ${modeName}, daily`}
+        info={aboutText(m, index.thresholds)}
+        actions={<ViewSwitch value={view} onChange={(v) => set({ view: v })} />}
+      >
+        <MetricResult metric={m} data={trend} view={view} label={`${m.label}, ${modeName}, by day`} />
+        <p className="small panel-links">
+          <a href={href("explore", { ...exploreQuery({ metric, scope: mode, routes: ["", "", ""], period: "30d", by: "day" }) })}>
+            Break this down in Explore
+          </a>
+        </p>
+      </Panel>
 
       <section className="grid two">
-        <div className="card">
-          <ChartFigure
-            title="Unobserved trips by mode, daily"
-            chart={<LineChart dates={dates} series={modeSeries} format={(v) => pct(v, 0)} label="Daily share of trips unobserved, by mode" />}
-            table={
-              <DataTable
-                caption="Daily share of trips unobserved, by mode"
-                rows={overview.daily}
-                rowKey={(d) => d.service_date}
-                columns={[
-                  { label: "Date", render: (d) => dateLabel(d.service_date) },
-                  ...modeSeries.map((s) => ({
-                    label: s.label,
-                    num: true,
-                    render: (d: Overview["daily"][number]) => pct(d.modes[s.id]?.unobserved_rate),
-                  })),
-                ]}
-              />
-            }
-          />
-        </div>
-        <div className="card">
-          <ChartFigure
-            title="Buses on time at timepoints, daily"
-            note={`Departures from ${index.thresholds.on_time_early_s / 60} min early to ${index.thresholds.on_time_late_s / 60} min late, estimated from vehicle positions.`}
-            chart={
-              <LineChart
-                dates={dates}
-                series={[{ id: "otp", label: "On time", color: "--series-1", values: otp }]}
-                format={(v) => pct(v, 0)}
-                yMax={1}
-                label="Daily share of bus timepoint departures on time"
-              />
-            }
-            table={
-              <DataTable
-                caption="Bus timepoint departures, daily"
-                rows={overview.daily}
-                rowKey={(d) => d.service_date}
-                columns={[
-                  { label: "Date", render: (d) => dateLabel(d.service_date) },
-                  { label: "On time", num: true, render: (d) => pct(d.modes.ALL_BUS?.on_time_rate) },
-                  { label: "Early", num: true, render: (d) => pct(d.modes.ALL_BUS?.early_rate) },
-                  { label: "Late", num: true, render: (d) => pct(d.modes.ALL_BUS?.late_rate) },
-                  { label: "Judged", num: true, render: (d) => count(d.modes.ALL_BUS?.timepoints_judged) },
-                ]}
-              />
-            }
-          />
-        </div>
+        <CancellationPanel detail={detail} periodLabel={WINDOW_LABEL[win].toLowerCase()} days={overview.trip_detail_days} />
+        <WatchList overview={overview} index={index} win={win} mode={mode} />
       </section>
-
-      <section className="grid two">
-        <div className="card">
-          <h2>Most trips unobserved</h2>
-          <p className="muted small">Routes with at least {overview.rank_min_judged} judged trips in this period.</p>
-          <MeterList label="Routes with the highest unobserved rate" rows={worst.map(meter)} empty="No route has enough judged trips yet." />
-        </div>
-        <div className="card">
-          <h2>Fewest trips unobserved</h2>
-          <p className="muted small">Same routes, from the lowest rate.</p>
-          <MeterList label="Routes with the lowest unobserved rate" rows={best.map(meter)} empty="No other route has enough judged trips yet." />
-        </div>
-      </section>
-      <p>
-        <a href="#/routes">All routes</a>
-      </p>
     </>
+  );
+}
+
+/** How much warning canceled trips gave, and trips shown canceled that ran anyway. */
+export function CancellationPanel(props: { detail: TripDetailSummary | undefined; periodLabel: string; days: number }) {
+  const d = props.detail;
+  const rows = d
+    ? [
+        { id: "1h", name: "1 hour or more before", value: d.canceled_notice_1h_plus },
+        { id: "15", name: "15 to 60 minutes before", value: d.canceled_notice_15_60m },
+        { id: "0", name: "Under 15 minutes before", value: d.canceled_notice_under_15m },
+        { id: "after", name: "After the scheduled start", value: d.canceled_after_start },
+      ]
+    : [];
+  const total = rows.reduce((a, r) => a + r.value, 0);
+  return (
+    <Panel
+      title="Cancellations"
+      info={`When the feed first showed each canceled trip as canceled, compared with its scheduled start. Covers the last ${props.days} days at most.`}
+    >
+      {!d || d.canceled === 0 ? (
+        <p className="empty">No canceled trips in this period.</p>
+      ) : (
+        <>
+          <p className="small">
+            {plural(d.canceled, "trip")} canceled ({pct(d.canceled_rate)} of judged trips), {props.periodLabel}. Warning
+            riders got:
+          </p>
+          <MeterList
+            label="Canceled trips by warning before the scheduled start"
+            rows={rows.map((r) => ({ ...r, figure: count(r.value), sub: pct(total ? r.value / total : null, 0) }))}
+          />
+        </>
+      )}
+      {d && d.canceled_then_ran > 0 && (
+        <p className="small callout">
+          <strong>{plural(d.canceled_then_ran, "more trip")}</strong> {d.canceled_then_ran === 1 ? "was" : "were"} shown as
+          canceled in the feed but ran anyway. {d.canceled_then_ran === 1 ? "It counts as a normal trip." : "They count as normal trips."}
+          <Info>
+            A rider who checked an app while the cancellation showed would have expected no bus. These trips appear in each
+            route's trip list.
+          </Info>
+        </p>
+      )}
+    </Panel>
+  );
+}
+
+function WatchList(props: { overview: Overview; index: SiteIndex; win: WindowKey; mode: AggregateKey }) {
+  const { overview, index, win, mode } = props;
+  const routes = routeMap(index);
+  const want = { ALL_BUS: "bus", ALL_RAIL: "rail", ALL_MOVER: "mover", ALL: undefined }[mode];
+  const ranked = overview.windows[win].routes
+    .filter((r) => (want === undefined || routes.get(r.key)?.mode === want) && r.judged >= overview.rank_min_judged)
+    .filter((r) => r.unobserved_rate !== null)
+    .sort((a, b) => (b.unobserved_rate ?? 0) - (a.unobserved_rate ?? 0) || a.key.localeCompare(b.key))
+    .slice(0, WATCH);
+  return (
+    <Panel title="Most trips unobserved" info={`Routes with at least ${overview.rank_min_judged} judged trips in the period.`}>
+      <MeterList
+        label="Routes with the highest unobserved rate"
+        rows={ranked.map((r) => ({
+          id: r.key,
+          name: <a href={routeHref(r.key)}>{routeTitle(routes.get(r.key), r.key)}</a>,
+          value: r.unobserved_rate,
+          figure: pct(r.unobserved_rate),
+          sub: `${count(r.unobserved)} of ${count(r.judged)}`,
+        }))}
+        empty="No route has enough judged trips yet."
+      />
+      <p className="small panel-links">
+        <a href={href("explore", { metric: "unobserved_rate", scope: mode, period: win === "1d" ? "1d" : win, by: "ranking" })}>
+          Rank every route
+        </a>
+        {" · "}
+        <a href={href("routes")}>All routes</a>
+      </p>
+    </Panel>
   );
 }

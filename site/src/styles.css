@@ -187,14 +187,6 @@ section + section {
   margin-top: 24px;
 }
 
-/* Filter row */
-.filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-  margin-bottom: 16px;
-}
 .segmented {
   display: inline-flex;
   border: 1px solid var(--border);
@@ -266,28 +258,7 @@ section + section {
   border-radius: 4px;
 }
 
-/* Figures and charts */
-figure.chart {
-  margin: 0;
-}
-figure.chart figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 4px 12px;
-  margin-bottom: 8px;
-}
-.toggle {
-  font: inherit;
-  font-size: 0.8rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-2);
-  padding: 2px 8px;
-  cursor: pointer;
-}
+/* Charts */
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -462,4 +433,336 @@ dl.defs dd {
 }
 code {
   font-size: 0.9em;
+}
+
+/* ---- Controls: one row above what they change ---- */
+.control-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 20px;
+  margin-bottom: 16px;
+}
+.control {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+}
+.control-label {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.control select,
+.control input[type="search"] {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  min-height: 34px;
+  max-width: 100%;
+}
+.control input[type="search"] {
+  width: 14rem;
+}
+.segmented {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.segmented button:disabled {
+  color: var(--axis);
+  cursor: not-allowed;
+  background: transparent;
+}
+.status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: -4px 0 12px;
+}
+
+/* ---- Info marker: a short explanation on demand ---- */
+details.info {
+  display: inline-block;
+  position: relative;
+  vertical-align: middle;
+  margin-left: 6px;
+  font-size: 0.85rem;
+  font-weight: 400;
+}
+details.info > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--axis);
+  color: var(--ink-2);
+  font-size: 0.7rem;
+  font-weight: 700;
+  font-style: italic;
+  font-family: Georgia, serif;
+  line-height: 1;
+}
+details.info > summary::-webkit-details-marker {
+  display: none;
+}
+details.info[open] > summary {
+  background: var(--ink);
+  color: var(--surface);
+  border-color: var(--ink);
+}
+.info-pop {
+  position: absolute;
+  z-index: 5;
+  top: 24px;
+  left: -8px;
+  width: min(320px, 80vw);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+/* ---- Tabs ---- */
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+.tabs button {
+  font: inherit;
+  font-size: 0.95rem;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  padding: 8px 12px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  cursor: pointer;
+}
+.tabs button[aria-selected="true"] {
+  color: var(--ink);
+  font-weight: 650;
+  border-bottom-color: var(--ink);
+}
+.tabs button:disabled {
+  color: var(--axis);
+  cursor: not-allowed;
+}
+
+/* ---- Tiles: a selectable tile picks what the chart below shows ---- */
+.tile {
+  position: relative;
+  padding: 0;
+}
+.tile-button,
+.tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  padding: 14px 16px;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+.tile-button {
+  cursor: pointer;
+}
+.tile-button:hover {
+  background: var(--wash);
+}
+.tile.selected {
+  border-color: var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.tile details.info {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+.tile details.info .info-pop {
+  left: auto;
+  right: -8px;
+}
+
+/* ---- Panels ---- */
+.panel + .panel,
+.panel + section,
+section + .panel {
+  margin-top: 16px;
+}
+.panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 8px 16px;
+  margin-bottom: 8px;
+}
+.panel-head h2 {
+  margin: 0;
+}
+.panel-links {
+  margin: 12px 0 0;
+}
+.footnote {
+  margin: 12px 0 0;
+}
+.callout {
+  margin-top: 12px;
+  padding: 8px 12px;
+  background: var(--wash);
+  border-radius: 6px;
+}
+small.basis {
+  display: block;
+  color: var(--ink-2);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+/* ---- Explore ---- */
+.headlines {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 12px;
+}
+.headlines li {
+  display: flex;
+  flex-direction: column;
+}
+.headline-label {
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+.headlines strong {
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.route-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px 16px;
+  margin: -4px 0 16px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 4px 6px 4px 12px;
+  background: var(--surface);
+}
+.chips button {
+  font: inherit;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  cursor: pointer;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+}
+.chips button:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+.multiples {
+  display: grid;
+  gap: 16px 24px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+}
+.multiple-title {
+  font-size: 0.9rem;
+  margin: 0 0 4px;
+}
+
+/* ---- Routes table ---- */
+th button.sort {
+  font: inherit;
+  font-weight: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+th button.sort:hover {
+  text-decoration: underline;
+}
+.route-name {
+  color: var(--ink-2);
+  font-size: 0.85rem;
+}
+details.disclosure {
+  margin-top: 16px;
+}
+details.disclosure > summary {
+  cursor: pointer;
+  list-style-position: outside;
+  margin-left: 16px;
+}
+details.disclosure > summary h2 {
+  display: inline;
+  font-size: 1.05rem;
+}
+details.disclosure[open] > summary {
+  margin-bottom: 8px;
+}
+
+/* ---- Data quality ---- */
+.day-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.day-list > li + li {
+  border-top: 1px solid var(--border);
+  margin-top: 12px;
+  padding-top: 12px;
+}
+.day-list h3 {
+  margin-bottom: 4px;
+}
+.day-list ul {
+  margin: 0;
+  padding-left: 20px;
 }

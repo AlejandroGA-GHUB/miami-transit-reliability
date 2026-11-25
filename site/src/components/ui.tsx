@@ -1,16 +1,5 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { WindowKey } from "../types";
-
-export function StatTile(props: { label: string; value: string; detail?: ReactNode; badge?: ReactNode }) {
-  return (
-    <div className="card tile">
-      <div className="label">{props.label}</div>
-      <div className="value">{props.value}</div>
-      {props.detail && <div className="detail">{props.detail}</div>}
-      {props.badge}
-    </div>
-  );
-}
 
 /** Status cue: an icon and a label, never color alone. */
 export function WarningBadge(props: { children: ReactNode; title?: string }) {
@@ -26,6 +15,13 @@ export interface Column<T> {
   label: string;
   render: (row: T) => ReactNode;
   num?: boolean;
+  /** Present on sortable columns. */
+  sortKey?: string;
+}
+
+export interface SortState {
+  key: string;
+  dir: "asc" | "desc";
 }
 
 export function DataTable<T>(props: {
@@ -34,6 +30,9 @@ export function DataTable<T>(props: {
   rows: T[];
   rowKey: (row: T) => string;
   empty?: string;
+  /** Sortable headers: the caller sorts the rows; the table shows the state and reports clicks. */
+  sort?: SortState;
+  onSort?: (key: string) => void;
 }) {
   if (props.rows.length === 0) return <p className="empty">{props.empty ?? "Nothing to show."}</p>;
   return (
@@ -42,11 +41,26 @@ export function DataTable<T>(props: {
         {props.caption && <caption>{props.caption}</caption>}
         <thead>
           <tr>
-            {props.columns.map((c) => (
-              <th key={c.label} scope="col" className={c.num ? "num" : undefined}>
-                {c.label}
-              </th>
-            ))}
+            {props.columns.map((c) => {
+              const active = c.sortKey !== undefined && props.sort?.key === c.sortKey;
+              return (
+                <th
+                  key={c.label}
+                  scope="col"
+                  className={c.num ? "num" : undefined}
+                  aria-sort={active ? (props.sort?.dir === "asc" ? "ascending" : "descending") : undefined}
+                >
+                  {c.sortKey !== undefined && props.onSort ? (
+                    <button type="button" className="sort" onClick={() => props.onSort?.(c.sortKey!)}>
+                      {c.label}
+                      <span aria-hidden="true">{active ? (props.sort?.dir === "asc" ? " ▲" : " ▼") : ""}</span>
+                    </button>
+                  ) : (
+                    c.label
+                  )}
+                </th>
+              );
+            })}
           </tr>
         </thead>
         <tbody>
@@ -65,36 +79,8 @@ export function DataTable<T>(props: {
   );
 }
 
-/** A chart with its title, an optional note, and a table view (the accessible twin of every chart). */
-export function ChartFigure(props: { title: string; note?: ReactNode; chart: ReactNode; table: ReactNode }) {
-  const [showTable, setShowTable] = useState(false);
-  return (
-    <figure className="chart">
-      <figcaption>
-        <h3>{props.title}</h3>
-        <button type="button" className="toggle" aria-pressed={showTable} onClick={() => setShowTable((v) => !v)}>
-          {showTable ? "Show chart" : "Show table"}
-        </button>
-      </figcaption>
-      {props.note && <p className="muted small">{props.note}</p>}
-      {showTable ? props.table : props.chart}
-    </figure>
-  );
-}
-
 export const WINDOW_LABEL: Record<WindowKey, string> = { "1d": "Latest day", "7d": "7 days", "30d": "30 days" };
-
-export function WindowPicker(props: { value: WindowKey; onChange: (w: WindowKey) => void }) {
-  return (
-    <div className="segmented" role="group" aria-label="Time period">
-      {(Object.keys(WINDOW_LABEL) as WindowKey[]).map((w) => (
-        <button key={w} type="button" aria-pressed={props.value === w} onClick={() => props.onChange(w)}>
-          {WINDOW_LABEL[w]}
-        </button>
-      ))}
-    </div>
-  );
-}
+export const WINDOW_KEYS: WindowKey[] = ["1d", "7d", "30d"];
 
 export interface Meter {
   id: string;

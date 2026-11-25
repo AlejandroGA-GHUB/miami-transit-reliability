@@ -3,20 +3,20 @@ import { LoadError, Loading } from "./components/ui";
 import { useJson, type Loaded } from "./data";
 import { SITE_NAME } from "./format";
 import { AboutView } from "./pages/About";
-import { FrequentView } from "./pages/Frequent";
-import { HealthView } from "./pages/Health";
+import { ExploreView } from "./pages/Explore";
 import { MethodologyView } from "./pages/Methodology";
 import { OverviewView } from "./pages/Overview";
+import { QualityView } from "./pages/Quality";
 import { RouteView } from "./pages/Route";
 import { RoutesView } from "./pages/Routes";
-import { useRoute, type Route } from "./router";
+import { useRoute, useSetQuery, type Query, type Route } from "./router";
 import type { FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
 
 const NAV: { href: string; label: string; pages: Route["page"][] }[] = [
   { href: "#/", label: "Overview", pages: ["overview"] },
+  { href: "#/explore", label: "Explore", pages: ["explore"] },
   { href: "#/routes", label: "Routes", pages: ["routes", "route"] },
-  { href: "#/frequent", label: "Frequent routes", pages: ["frequent"] },
-  { href: "#/health", label: "Feed health", pages: ["health"] },
+  { href: "#/quality", label: "Data quality", pages: ["quality"] },
   { href: "#/methodology", label: "Methodology", pages: ["methodology"] },
   { href: "#/about", label: "About", pages: ["about"] },
 ];
@@ -29,11 +29,13 @@ function whenLoaded<T extends unknown[]>(states: { [K in keyof T]: Loaded<T[K]> 
   return ready(...(states.map((s) => (s as { data: unknown }).data) as T));
 }
 
-function RoutePage(props: { index: SiteIndex; routeKey: string }) {
+function RoutePage(props: { index: SiteIndex; routeKey: string; query: Query; setQuery: (q: Query) => void }) {
   const ref = props.index.routes.find((r) => r.key === props.routeKey);
   const route = useJson<RouteDetail>(ref ? ref.file : null);
   if (!ref) return <NotFound what={`Route ${props.routeKey}`} />;
-  return whenLoaded<[RouteDetail]>([route], (r) => <RouteView index={props.index} route={r} />);
+  return whenLoaded<[RouteDetail]>([route], (r) => (
+    <RouteView index={props.index} route={r} query={props.query} setQuery={props.setQuery} />
+  ));
 }
 
 function NotFound(props: { what: string }) {
@@ -49,20 +51,28 @@ function NotFound(props: { what: string }) {
 
 function Page(props: { route: Route; index: SiteIndex }) {
   const { route, index } = props;
-  const overview = useJson<Overview>(route.page === "overview" || route.page === "routes" ? "overview.json" : null);
-  const frequent = useJson<Frequent>(route.page === "frequent" ? "frequent.json" : null);
-  const health = useJson<FeedHealth>(route.page === "health" ? "feed-health.json" : null);
+  const setQuery = useSetQuery(route);
+  const q = route.query;
+  const needsOverview = route.page === "overview" || route.page === "routes" || route.page === "explore";
+  const overview = useJson<Overview>(needsOverview ? "overview.json" : null);
+  const frequent = useJson<Frequent>(route.page === "routes" && q.frequent === "1" ? "frequent.json" : null);
+  const health = useJson<FeedHealth>(route.page === "quality" ? "feed-health.json" : null);
   switch (route.page) {
     case "overview":
-      return whenLoaded<[Overview]>([overview], (o) => <OverviewView index={index} overview={o} />);
+      return whenLoaded<[Overview]>([overview], (o) => <OverviewView index={index} overview={o} query={q} setQuery={setQuery} />);
+    case "explore":
+      return whenLoaded<[Overview]>([overview], (o) => <ExploreView index={index} overview={o} query={q} setQuery={setQuery} />);
     case "routes":
-      return whenLoaded<[Overview]>([overview], (o) => <RoutesView index={index} overview={o} />);
+      if (q.frequent === "1") {
+        return whenLoaded<[Overview, Frequent]>([overview, frequent], (o, f) => (
+          <RoutesView index={index} overview={o} frequent={f} query={q} setQuery={setQuery} />
+        ));
+      }
+      return whenLoaded<[Overview]>([overview], (o) => <RoutesView index={index} overview={o} query={q} setQuery={setQuery} />);
     case "route":
-      return <RoutePage key={route.key} index={index} routeKey={route.key} />;
-    case "frequent":
-      return whenLoaded<[Frequent]>([frequent], (f) => <FrequentView index={index} frequent={f} />);
-    case "health":
-      return whenLoaded<[FeedHealth]>([health], (h) => <HealthView index={index} health={h} />);
+      return <RoutePage key={route.key} index={index} routeKey={route.key} query={q} setQuery={setQuery} />;
+    case "quality":
+      return whenLoaded<[FeedHealth]>([health], (h) => <QualityView index={index} health={h} query={q} setQuery={setQuery} />);
     case "methodology":
       return <MethodologyView index={index} />;
     case "about":

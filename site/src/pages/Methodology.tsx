@@ -114,7 +114,7 @@ export function MethodologyView(props: { index: SiteIndex }) {
           Estimated stop times are checked two ways every day: hiding a position report and estimating its time from its
           neighbors, and comparing estimated arrivals with each vehicle's first report of stopping at a stop (only when the
           report before it was still short of the stop, so time spent waiting there isn't counted as error). Results
-          are on the Feed health page. {props.index.accuracy_source}
+          are on the Data quality page (Accuracy tab). {props.index.accuracy_source}
         </p>
       </section>
 

@@ -22,6 +22,11 @@ export function count(n: number | null | undefined): string {
   return n.toLocaleString("en-US");
 }
 
+/** 1, "trip" -> "1 trip"; 2 -> "2 trips" (counts formatted with separators). */
+export function plural(n: number | null | undefined, one: string, many = `${one}s`): string {
+  return `${count(n)} ${n === 1 ? one : many}`;
+}
+
 /** 175 -> "2 min 55 s"; 47.4 -> "47 s"; negative values keep their sign. */
 export function duration(s: number | null | undefined): string {
   if (s === null || s === undefined || Number.isNaN(s)) return DASH;

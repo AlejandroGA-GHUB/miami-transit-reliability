@@ -108,9 +108,28 @@ export interface PipelineAlert {
   detail?: string;
 }
 
+/** Trip-table figures for a window: Summary plus cancellation notice and "canceled, then ran" (last 30 days). */
+export interface TripDetailSummary extends Summary {
+  canceled_then_ran: number;
+  canceled_notice_1h_plus: number;
+  canceled_notice_15_60m: number;
+  canceled_notice_under_15m: number;
+  canceled_after_start: number;
+}
+
+export interface TripDetail {
+  totals: TripDetailSummary;
+  time_of_day: (TripDetailSummary & { band: string; label: string })[];
+  /** Route files only. */
+  directions?: (TripDetailSummary & { direction_id: string | null })[];
+}
+
 export interface Overview {
   latest_date: string;
   rank_min_judged: number;
+  /** Service dates the trip detail covers (at most index.trip_detail_days). */
+  trip_detail_days: number;
+  trip_detail: Record<WindowKey, Partial<Record<AggregateKey, TripDetail>>>;
   /** Latest day's tracked routes with no observed trips, counted as unobserved until reviewed. */
   under_review?: UnderReview | null;
   windows: Record<WindowKey, WindowOverview>;
@@ -142,16 +161,23 @@ export interface RouteDetail {
   daily: (Summary & { service_date: string; median_delay_s: number | null; p90_delay_s: number | null })[];
   windows: Record<WindowKey, Summary | null>;
   trip_detail_days: number;
-  directions: (TripSummary & { direction_id: string | null })[];
-  time_of_day: (TripSummary & { band: string; label: string })[];
-  unobserved_trips: {
-    service_date: string;
-    trip_id: string;
-    direction_id: string | null;
-    start_local: string;
-    seen_briefly: boolean;
-  }[];
+  trip_detail: Record<WindowKey, TripDetail | null>;
+  /** Unobserved, canceled, and canceled-then-ran trips of the last trip_detail_days dates. */
+  trip_list: TripListEntry[];
   headways: HeadwayDay[];
+}
+
+export type TripKind = "unobserved" | "canceled" | "canceled_then_ran";
+
+export interface TripListEntry {
+  service_date: string;
+  trip_id: string;
+  direction_id: string | null;
+  start_local: string;
+  kind: TripKind;
+  seen_briefly: boolean;
+  /** Seconds between the feed first showing the cancellation and the scheduled start (negative = after it). */
+  notice_s: number | null;
 }
 
 export interface Frequent {

@@ -43,20 +43,41 @@ def test_windows_sum_counts_and_recompute_rates(site) -> None:
     assert [d["service_date"] for d in site["overview.json"]["daily"]] == [str(D), str(D1)]
 
 
-def test_route_file_splits_and_lists_unobserved_trips(site) -> None:
+def test_route_file_splits_and_lists_trips(site) -> None:
     r1 = site["routes/1.json"]
-    bands = {b["band"]: b["scheduled"] for b in r1["time_of_day"]}
+    tod = r1["trip_detail"]["30d"]["time_of_day"]
+    bands = {b["band"]: b["scheduled"] for b in tod}
     # T1 06:00, T5 08:00 and T7 (morning) on both days; T2 at 24:50 counts as night.
-    assert bands["night"] == 2 and r1["time_of_day"][-1]["label"] == "10 PM and later"
+    assert bands["night"] == 2 and tod[-1]["label"] == "10 PM and later"
     assert [d["service_date"] for d in r1["daily"]] == [str(D), str(D1)] and r1["trip_detail_days"] == 2
+    assert {d["direction_id"] for d in r1["trip_detail"]["30d"]["directions"]} >= {"0"}
     r2 = site["routes/2.json"]
-    assert [(t["trip_id"], t["start_local"]) for t in r2["unobserved_trips"]] == [("T3", "2026-11-17T07:00:00-05:00")]
+    assert [(t["trip_id"], t["start_local"], t["kind"]) for t in r2["trip_list"]] == [
+        ("T3", "2026-11-17T07:00:00-05:00", "unobserved")
+    ]
     r3 = site["routes/3.json"]
-    assert [t["trip_id"] for t in r3["unobserved_trips"]] == ["T13"]
+    assert [t["trip_id"] for t in r3["trip_list"] if t["kind"] == "unobserved"] == ["T13"]
     assert [(h["direction_id"], h["headways"], h["bunched"], h["gaps"]) for h in r3["headways"]] == [
         ("0", 4, 1, 1),
         ("0", 0, 0, 0),  # Nov 18: frequent by schedule, nothing collected
     ]
+
+
+def test_trip_detail_agrees_with_the_daily_metrics(site) -> None:
+    """The trips table and daily_metrics are separate outputs: their counts must agree for every window."""
+    o = site["overview.json"]
+    for w in ("1d", "7d", "30d"):
+        for key, detail in o["trip_detail"][w].items():
+            daily = o["windows"][w]["modes"][key]
+            for c in ("scheduled", "observed", "canceled", "unobserved", "no_data", "not_tracked"):
+                assert detail["totals"][c] == daily[c], (w, key, c)
+            for c in ("timepoints_judged", "on_time", "early", "late"):
+                assert detail["totals"][c] == daily[c], (w, key, c)
+            assert sum(b["scheduled"] for b in detail["time_of_day"]) == daily["scheduled"]
+    for r in site["index.json"]["routes"]:
+        rf = site[r["file"]]
+        if rf["trip_detail"]["30d"] and rf["windows"]["30d"]:
+            assert rf["trip_detail"]["30d"]["totals"]["on_time"] == rf["windows"]["30d"]["on_time"]
 
 
 def test_frequent_and_feed_health(site) -> None:

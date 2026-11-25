@@ -5,10 +5,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { LineChart } from "./components/LineChart";
 import { AboutView } from "./pages/About";
-import { FrequentView } from "./pages/Frequent";
-import { HealthView } from "./pages/Health";
+import { ExploreView } from "./pages/Explore";
 import { MethodologyView } from "./pages/Methodology";
 import { OverviewView } from "./pages/Overview";
+import { QualityView } from "./pages/Quality";
 import { RouteView } from "./pages/Route";
 import { RoutesView } from "./pages/Routes";
 import type { FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
@@ -17,6 +17,8 @@ const fixture = <T,>(file: string): T =>
   JSON.parse(readFileSync(new URL(`./fixtures/golden/miami/${file}`, import.meta.url), "utf8")) as T;
 const index = fixture<SiteIndex>("index.json");
 const overview = fixture<Overview>("overview.json");
+const frequent = fixture<Frequent>("frequent.json");
+const health = fixture<FeedHealth>("feed-health.json");
 const route = (key: string) => fixture<RouteDetail>(`routes/${key}.json`);
 const text = (html: string) =>
   html
@@ -25,19 +27,41 @@ const text = (html: string) =>
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ");
+const noop = () => undefined;
 
 describe("overview", () => {
   it("shows the 7-day bus figures and flags the missing days", () => {
     const t = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} />));
-    expect(t).toContain("Bus trips unobserved 20.0% 2 of 10 trips unobserved");
-    expect(t).toContain("Buses on time at timepoints 69.2% 13 timepoint departures judged");
+    expect(t).toContain("Trips unobserved 20.0% 2 of 10 trips");
+    expect(t).toContain("On time 69.2% 9 of 13 departures");
     expect(t).toContain("Partial data");
     expect(t).toContain("2 of 7 days have data");
   });
 
   it("shows nothing judged on a day without data instead of a rate", () => {
-    const t = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} initialWindow="1d" />));
-    expect(t).toContain("Bus trips unobserved – No trips could be judged");
+    const t = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} query={{ period: "1d" }} />));
+    expect(t).toContain("Trips unobserved – 0 of 0 trips");
+  });
+
+  it("disables on-time for rail with the reason, and the chart follows the selected tile", () => {
+    const rail = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} query={{ mode: "ALL_RAIL" }} />));
+    expect(rail).toContain("On time n/a Measured by headways for this mode");
+    const late = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} query={{ metric: "canceled_rate" }} />));
+    expect(late).toContain("Trips canceled, Metrobus, daily");
+  });
+
+  it("explains the cancellation's warning and singular counts read correctly", () => {
+    const t = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} />));
+    expect(t).toContain("1 trip canceled (10.0% of judged trips), 7 days");
+    expect(t).toMatch(/1 hour or more before 1 100%/);
+  });
+
+  it("counts trips shown canceled that ran anyway, as context", () => {
+    const w = overview.trip_detail["7d"];
+    const bus = w.ALL_BUS!;
+    const o = { ...overview, trip_detail: { ...overview.trip_detail, "7d": { ...w, ALL_BUS: { ...bus, totals: { ...bus.totals, canceled_then_ran: 3 } } } } };
+    const t = text(renderToStaticMarkup(<OverviewView index={index} overview={o} />));
+    expect(t).toContain("3 more trips were shown as canceled in the feed but ran anyway. They count as normal trips.");
   });
 
   it("explains routes under review and the rate without them", () => {
@@ -49,26 +73,110 @@ describe("overview", () => {
   });
 });
 
+describe("explore", () => {
+  const explore = (query: Record<string, string>, extra: Partial<Parameters<typeof ExploreView>[0]> = {}) =>
+    text(renderToStaticMarkup(<ExploreView index={index} overview={overview} query={query} setQuery={noop} {...extra} />));
+
+  it("defaults to bus trips unobserved by day, with the period's figure", () => {
+    const t = explore({});
+    expect(t).toContain("Trips unobserved, by day");
+    expect(t).toContain("Metrobus, 30 days 20.0% 2 of 10 trips");
+  });
+
+  it("greys out what doesn't apply, with the reason", () => {
+    const html = renderToStaticMarkup(<ExploreView index={index} overview={overview} query={{ scope: "ALL_RAIL" }} setQuery={noop} />);
+    expect(html).toMatch(/<option value="on_time_rate" disabled="">On time \(buses only\)<\/option>/);
+    expect(html).toMatch(/<option value="direction" disabled="">By direction \(pick a route\)<\/option>/);
+  });
+
+  it("moves an impossible choice to a possible one instead of showing nothing", () => {
+    // Trips shown canceled have no daily series: the breakdown falls back to time of day.
+    const t = explore({ metric: "canceled_then_ran", by: "day" });
+    expect(t).toContain("Shown canceled, then ran, by time of day");
+  });
+
+  it("ranks routes worst first", () => {
+    const t = explore({ metric: "unobserved_rate", scope: "ALL", by: "ranking", period: "7d" }, { frequent });
+    expect(t).toContain("Trips unobserved, rank routes");
+    expect(t.indexOf(" 2 ")).toBeGreaterThan(-1);
+  });
+
+  it("compares routes, each keeping its color slot", () => {
+    const html = renderToStaticMarkup(
+      <ExploreView
+        index={index}
+        overview={overview}
+        query={{ scope: "routes", r2: "3", by: "time_of_day", period: "30d" }}
+        setQuery={noop}
+        routeFiles={{ "3": route("3") }}
+      />,
+    );
+    expect(html).toContain("var(--series-2)"); // slot 2's color even with slot 1 empty
+    expect(text(html)).toContain("Route 3, 30 days 16.7% 1 of 6 trips");
+  });
+
+  it("asks for a route before comparing routes", () => {
+    expect(explore({ scope: "routes" })).toContain("Pick up to three routes to compare.");
+  });
+});
+
 describe("routes", () => {
   it("lists tracked routes in natural order and the routes the feed doesn't carry", () => {
     const html = renderToStaticMarkup(<RoutesView index={index} overview={overview} />);
-    expect(html.indexOf('href="#/routes/1"')).toBeLessThan(html.indexOf('href="#/routes/3"'));
-    expect(text(html)).toContain("Not in the real-time feed");
+    expect(html.indexOf('href="#/routes/1?period=7d"')).toBeLessThan(html.indexOf('href="#/routes/3?period=7d"'));
+    expect(text(html)).toContain("Not in the real-time feed (1)");
     expect(text(html)).toContain("TROLLEY (City trolley)");
   });
 
-  it("route 3 shows its rate, ghost trip, and headways", () => {
-    const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} />));
-    expect(t).toContain("Route 3 · Three");
-    expect(t).toContain("Trips unobserved 16.7% 1 of 6 trips unobserved");
-    expect(t).toContain("9:30 AM Direction 0 T13");
-    expect(t).toContain("Bunched");
+  it("sorts by a column and filters by search", () => {
+    const sorted = renderToStaticMarkup(<RoutesView index={index} overview={overview} query={{ sort: "unobserved", dir: "desc" }} />);
+    expect(sorted).toContain('aria-sort="descending"');
+    const found = text(renderToStaticMarkup(<RoutesView index={index} overview={overview} query={{ q: "thr" }} />));
+    expect(found).toContain("1 route ");
+    expect(found).toContain("3 Three");
   });
 
-  it("route 1 counts its after-midnight trip at night and has no ghost trips", () => {
-    const t = text(renderToStaticMarkup(<RouteView index={index} route={route("1")} />));
+  it("shows bunching and gaps for frequent routes", () => {
+    const t = text(renderToStaticMarkup(<RoutesView index={index} overview={overview} frequent={frequent} query={{ frequent: "1" }} />));
+    expect(t).toContain("Bunched (7 days)");
+    expect(t).toMatch(/3 Three .* 25\.0% 25\.0%/);
+  });
+});
+
+describe("route page", () => {
+  it("route 3's summary shows its rate and links each figure to its tab", () => {
+    const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} />));
+    expect(t).toContain("Route 3 · Three");
+    expect(t).toContain("Trips unobserved 16.7% 1 of 6 trips");
+    expect(t).toContain("Summary Trips On time Headways Trip list");
+  });
+
+  it("breaks trips down by time of day, counting the after-midnight trip at night", () => {
+    const t = text(renderToStaticMarkup(<RouteView index={index} route={route("1")} query={{ tab: "trips", by: "time_of_day", view: "table" }} />));
+    expect(t).toContain("Trips unobserved, by time of day");
     expect(t).toContain("10 PM and later");
-    expect(t).toContain("No unobserved trips in this period.");
+  });
+
+  it("lists the trips behind the numbers", () => {
+    const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} query={{ tab: "list" }} />));
+    expect(t).toContain("9:30 AM Direction 0 Unobserved");
+    expect(t).toContain("T13");
+    const none = text(renderToStaticMarkup(<RouteView index={index} route={route("1")} query={{ tab: "list", kind: "unobserved" }} />));
+    expect(none).toContain("No trips of this kind in the period.");
+  });
+
+  it("shows a trip shown canceled that ran, with when the cancellation appeared", () => {
+    const r = route("3");
+    const entry = { ...r.trip_list[0]!, trip_id: "T99", kind: "canceled_then_ran" as const, notice_s: 8 * 3600 + 600 };
+    const t = text(renderToStaticMarkup(<RouteView index={index} route={{ ...r, trip_list: [entry] }} query={{ tab: "list" }} />));
+    expect(t).toContain("Shown canceled, ran");
+    expect(t).toContain("8 h 10 min before");
+  });
+
+  it("headways show bunching per day and direction", () => {
+    const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} query={{ tab: "headways", view: "table" }} />));
+    expect(t).toContain("Bunched");
+    expect(t).toContain("Low coverage");
   });
 
   it("an untracked route says it can't be measured", () => {
@@ -77,21 +185,19 @@ describe("routes", () => {
   });
 });
 
-describe("other pages", () => {
-  it("frequent routes show 7-day bunching and gaps", () => {
-    const t = text(renderToStaticMarkup(<FrequentView index={index} frequent={fixture<Frequent>("frequent.json")} />));
-    expect(t).toMatch(/3 Three Bus Direction 0 4 25\.0% 25\.0%/);
-  });
-
-  it("feed health shows collector coverage and the accuracy checks with their caveat", () => {
-    const t = text(renderToStaticMarkup(<HealthView index={index} health={fixture<FeedHealth>("feed-health.json")} />));
+describe("data quality", () => {
+  it("shows collector coverage per day", () => {
+    const t = text(renderToStaticMarkup(<QualityView index={index} health={health} query={{ view: "table" }} />));
     expect(t).toContain("(632 of 632)");
-    expect(t).toContain("Two checks, on Tue, Nov 17, 2026");
-    expect(t).toContain("not independent field observations");
   });
 
-  it("feed health lists the pipeline's alerts about routes", () => {
-    const health = fixture<FeedHealth>("feed-health.json");
+  it("shows the accuracy checks with their caveat", () => {
+    const t = text(renderToStaticMarkup(<QualityView index={index} health={health} query={{ tab: "accuracy" }} />));
+    expect(t).toContain("Two checks on Tue, Nov 17, 2026");
+    expect(t).toContain("aren't independent field observations");
+  });
+
+  it("lists the pipeline's alerts about routes", () => {
     const day = {
       ...health.daily.at(-1)!,
       alerts: [
@@ -100,12 +206,16 @@ describe("other pages", () => {
         { alert: "route_list_removed", route: "77" },
       ],
     };
-    const t = text(renderToStaticMarkup(<HealthView index={index} health={{ daily: [...health.daily.slice(0, -1), day] }} />));
+    const t = text(
+      renderToStaticMarkup(<QualityView index={index} health={{ daily: [...health.daily.slice(0, -1), day] }} query={{ tab: "checks" }} />),
+    );
     expect(t).toContain("Route MB-COL (not counted) started reporting: 52.0% of trips observed");
     expect(t).toContain("Route MGDRED now counted: reporting reliably");
     expect(t).toContain("Route 77 removed from the feed's route list");
   });
+});
 
+describe("other pages", () => {
   it("methodology quotes the configured thresholds", () => {
     const t = text(renderToStaticMarkup(<MethodologyView index={index} />));
     expect(t).toContain("from 1 min early to 5 min late");

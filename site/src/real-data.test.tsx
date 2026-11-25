@@ -1,46 +1,72 @@
 // Smoke test on the real site data, when it's present (public/data is built by `transit-pipeline site-data`
-// before each deploy; it isn't in git). Every page and every route file must render without throwing and
-// without NaN / undefined / Infinity in the output. Skipped when there's no data (normal local runs and CI).
+// before each deploy; it isn't in git). Every page, tab and Explore combination must render without throwing
+// and without NaN / undefined / Infinity in the output. Skipped when there's no data (normal local runs and CI).
 import { existsSync, readFileSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { FrequentView } from "./pages/Frequent";
-import { HealthView } from "./pages/Health";
+import { BYS, PERIODS, SCOPES } from "./explore";
+import { METRIC_IDS } from "./metrics";
+import { ExploreView } from "./pages/Explore";
 import { MethodologyView } from "./pages/Methodology";
 import { OverviewView } from "./pages/Overview";
+import { QualityView } from "./pages/Quality";
 import { RouteView } from "./pages/Route";
 import { RoutesView } from "./pages/Routes";
-import type { FeedHealth, Frequent, Overview, RouteDetail, SiteIndex, WindowKey } from "./types";
+import type { FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
 
 const base = new URL("../public/data/miami/", import.meta.url);
 const present = existsSync(new URL("index.json", base));
 const read = <T,>(file: string): T => JSON.parse(readFileSync(new URL(file, base), "utf8")) as T;
 const BAD = /\bNaN\b|\bundefined\b|\bInfinity\b|\[object Object\]/;
-const WINDOWS: WindowKey[] = ["1d", "7d", "30d"];
+const WINDOWS = ["1d", "7d", "30d"];
+const noop = () => undefined;
 
 describe.skipIf(!present)("real site data", () => {
   it("renders every page cleanly", () => {
     const index = read<SiteIndex>("index.json");
     const overview = read<Overview>("overview.json");
+    const frequent = read<Frequent>("frequent.json");
+    const health = read<FeedHealth>("feed-health.json");
     const pages = [
-      ...WINDOWS.map((w) => <OverviewView index={index} overview={overview} initialWindow={w} />),
-      ...WINDOWS.map((w) => <RoutesView index={index} overview={overview} initialWindow={w} />),
-      <FrequentView index={index} frequent={read<Frequent>("frequent.json")} />,
-      <HealthView index={index} health={read<FeedHealth>("feed-health.json")} />,
+      ...WINDOWS.flatMap((period) =>
+        ["ALL", "ALL_BUS", "ALL_RAIL", "ALL_MOVER"].map((mode) => <OverviewView index={index} overview={overview} query={{ period, mode }} />),
+      ),
+      ...WINDOWS.map((period) => <RoutesView index={index} overview={overview} frequent={frequent} query={{ period, frequent: "1" }} />),
+      ...["collection", "checks", "accuracy"].map((tab) => <QualityView index={index} health={health} query={{ tab }} />),
       <MethodologyView index={index} />,
     ];
     for (const page of pages) expect(renderToStaticMarkup(page)).not.toMatch(BAD);
   });
 
-  it("renders every route file cleanly", () => {
+  it("renders every Explore combination cleanly", () => {
+    const index = read<SiteIndex>("index.json");
+    const overview = read<Overview>("overview.json");
+    const frequent = read<Frequent>("frequent.json");
+    const keys = index.routes.filter((r) => r.tracked).map((r) => r.key).slice(0, 3);
+    const routeFiles = Object.fromEntries(keys.map((k) => [k, read<RouteDetail>(index.routes.find((r) => r.key === k)!.file)]));
+    for (const metric of METRIC_IDS)
+      for (const scope of SCOPES)
+        for (const by of BYS)
+          for (const period of PERIODS)
+            for (const view of ["chart", "table"]) {
+              const query = { metric, scope, by, period, view, r1: keys[0] ?? "", r2: keys[1] ?? "", r3: keys[2] ?? "" };
+              const html = renderToStaticMarkup(
+                <ExploreView index={index} overview={overview} frequent={frequent} routeFiles={routeFiles} query={query} setQuery={noop} />,
+              );
+              expect(html, JSON.stringify(query)).not.toMatch(BAD);
+            }
+  });
+
+  it("renders every route file and tab cleanly", () => {
     const index = read<SiteIndex>("index.json");
     expect(index.routes.length).toBeGreaterThan(0);
     for (const ref of index.routes) {
       const route = read<RouteDetail>(ref.file);
-      for (const w of WINDOWS) {
-        const html = renderToStaticMarkup(<RouteView index={index} route={route} initialWindow={w} />);
-        expect(html, `${ref.key} ${w}`).not.toMatch(BAD);
-      }
+      for (const tab of ["summary", "trips", "ontime", "headways", "list"])
+        for (const view of ["chart", "table"]) {
+          const html = renderToStaticMarkup(<RouteView index={index} route={route} query={{ tab, view }} />);
+          expect(html, `${ref.key} ${tab} ${view}`).not.toMatch(BAD);
+        }
     }
   });
 });

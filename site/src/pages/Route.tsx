@@ -1,29 +1,46 @@
-import { useState } from "react";
-import { LineChart } from "../components/LineChart";
-import { ChartFigure, DataTable, MeterList, StatTile, WarningBadge, WindowPicker } from "../components/ui";
-import { count, dateLabel, datesInWindow, delay, directionLabel, duration, localTime, MODE_LABEL, pct } from "../format";
-import type { RouteDetail, SiteIndex, WindowKey } from "../types";
-import { CoverageBadge, judgedDetail, measuresOnTime } from "./common";
+// One route, in tabs: a summary, then one view per question (did trips run, were they on time, how even were
+// the gaps), and the list of trips behind the numbers.
+import { ControlBar, Panel, Segmented, Tabs, Tile, ViewSwitch, type Option, type Tab, type View } from "../components/controls";
+import { MetricResult } from "../components/MetricResult";
+import { DataTable, WarningBadge, WINDOW_LABEL } from "../components/ui";
+import { buildResult, BY_LABEL, PERIOD_LABEL, PERIODS, periodUnavailable, type By, type Period } from "../explore";
+import { count, dateLabel, datesInWindow, directionLabel, duration, localTime, MODE_LABEL, pct } from "../format";
+import { aboutText, basisOf, formatMetric, METRIC, type MetricId } from "../metrics";
+import { href, pick, type Query } from "../router";
+import type { RouteDetail, SiteIndex, TripKind, WindowKey } from "../types";
+import { CoverageBadge, measuresOnTime } from "./common";
+import { exploreQuery } from "./Explore";
+import { CancellationPanel } from "./Overview";
 
-const TRIP_LIST_LIMIT = 200;
+type TabId = "summary" | "trips" | "ontime" | "headways" | "list";
+const TABS: TabId[] = ["summary", "trips", "ontime", "headways", "list"];
+const TRIP_METRICS: MetricId[] = ["unobserved_rate", "canceled_rate", "observed_rate", "canceled_then_ran"];
+const OTP_METRICS: MetricId[] = ["on_time_rate", "late_rate", "early_rate", "median_delay_s"];
+const HEADWAY_METRICS: MetricId[] = ["bunching_rate", "gap_rate", "excess_wait_s"];
+const ROUTE_BYS: By[] = ["day", "time_of_day", "direction"];
+const TRIP_LIST_LIMIT = 300;
+const KIND_LABEL: Record<TripKind, string> = {
+  unobserved: "Unobserved",
+  canceled: "Canceled",
+  canceled_then_ran: "Shown canceled, ran",
+};
 
-export function RouteView(props: { index: SiteIndex; route: RouteDetail; initialWindow?: WindowKey }) {
+export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?: Query; setQuery?: (q: Query) => void }) {
   const { index, route } = props;
-  const [win, setWin] = useState<WindowKey>(props.initialWindow ?? "7d");
-  const s = route.windows[win];
+  const query = props.query ?? {};
+  const setQuery = props.setQuery ?? (() => undefined);
   const onTime = measuresOnTime(index, route.route_type);
-  const dates = route.daily.map((d) => d.service_date);
-  const bandRows = index.time_of_day_bands.map((b) => {
-    const t = route.time_of_day.find((x) => x.band === b.band);
-    return {
-      id: b.band,
-      name: b.label,
-      value: t?.unobserved_rate ?? null,
-      figure: pct(t?.unobserved_rate),
-      sub: t ? `${count(t.unobserved)} of ${count(t.judged)}` : "no trips",
-    };
-  });
-  const trips = [...route.unobserved_trips].reverse(); // most recent first
+  const hasHeadways = route.headways.length > 0;
+  const tabs: Tab<TabId>[] = [
+    { id: "summary", label: "Summary" },
+    { id: "trips", label: "Trips" },
+    { id: "ontime", label: "On time", disabled: onTime ? undefined : "Buses only: this mode is measured by headways" },
+    { id: "headways", label: "Headways", disabled: hasHeadways ? undefined : "Frequent routes only" },
+    { id: "list", label: "Trip list" },
+  ];
+  let tab = pick<TabId>(query, "tab", TABS, "summary");
+  if (tabs.find((t) => t.id === tab)?.disabled) tab = "summary";
+  const set = (patch: Query) => setQuery({ ...query, tab, ...patch });
   const title = route.long_name ? `Route ${route.key} · ${route.long_name}` : `Route ${route.key}`;
 
   if (!route.tracked) {
@@ -42,166 +59,250 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; initial
     <>
       <div className="page-head">
         <p className="small">
-          <a href="#/routes">All routes</a>
+          <a href={href("routes")}>All routes</a>
         </p>
         <h1>{title}</h1>
-        <p className="muted">{MODE_LABEL[route.mode]}, according to the real-time feed.</p>
+        <p className="muted">
+          {MODE_LABEL[route.mode]}, according to the real-time feed.{" "}
+          <a href={href("explore", exploreQuery({ metric: "unobserved_rate", scope: "routes", routes: [route.key, "", ""], period: "30d", by: "day" }))}>
+            Compare with other routes
+          </a>
+        </p>
       </div>
-      <div className="filters">
-        <WindowPicker value={win} onChange={setWin} />
+      <Tabs label="Route views" tabs={tabs} value={tab} onChange={(t) => setQuery({ tab: t, period: query.period ?? "" })} />
+      <div role="tabpanel">
+        {tab === "summary" && <SummaryTab index={index} route={route} query={query} set={set} onTime={onTime} />}
+        {tab === "trips" && <MetricTab index={index} route={route} query={query} set={set} metrics={TRIP_METRICS} />}
+        {tab === "ontime" && <MetricTab index={index} route={route} query={query} set={set} metrics={OTP_METRICS} />}
+        {tab === "headways" && <HeadwaysTab index={index} route={route} query={query} set={set} />}
+        {tab === "list" && <TripListTab route={route} query={query} set={set} />}
+      </div>
+    </>
+  );
+}
+
+interface TabProps {
+  index: SiteIndex;
+  route: RouteDetail;
+  query: Query;
+  set: (q: Query) => void;
+}
+
+function windowOf(query: Query): WindowKey {
+  return pick<WindowKey>(query, "period", ["1d", "7d", "30d"], "7d");
+}
+
+function SummaryTab(props: TabProps & { onTime: boolean }) {
+  const { index, route, query, set } = props;
+  const win = windowOf(query);
+  const s = route.windows[win];
+  const detail = route.trip_detail[win]?.totals;
+  const tile = (id: MetricId, target: TabId, disabled?: string) => (
+    <Tile
+      key={id}
+      label={METRIC[id].label}
+      value={formatMetric(METRIC[id], s?.[id as keyof typeof s] as number | null | undefined)}
+      detail={basisOf(METRIC[id], s) ?? "No data in this period"}
+      info={aboutText(METRIC[id], index.thresholds)}
+      disabled={disabled}
+      onSelect={() => set({ tab: target, metric: id, period: win })}
+    />
+  );
+  return (
+    <>
+      <ControlBar>
+        <Segmented
+          label="Period"
+          value={win}
+          options={(["1d", "7d", "30d"] as WindowKey[]).map((k) => ({ value: k, label: WINDOW_LABEL[k] }))}
+          onChange={(v) => set({ period: v })}
+        />
         <CoverageBadge
           summary={s}
           index={index}
           daysWithData={datesInWindow(index.dates, index.latest_date, index.windows[win])}
           daysExpected={index.windows[win]}
         />
-      </div>
-
+      </ControlBar>
       <div className="tiles">
-        <StatTile label="Trips unobserved" value={pct(s?.unobserved_rate)} detail={judgedDetail(s)} />
-        <StatTile label="Trips canceled in the feed" value={pct(s?.canceled_rate)} detail={s ? `${count(s.canceled)} canceled` : undefined} />
-        {onTime ? (
-          <StatTile
-            label="On time at timepoints"
-            value={pct(s?.on_time_rate)}
-            detail={s ? `${count(s.timepoints_judged)} departures judged · ${pct(s.late_rate, 0)} late, ${pct(s.early_rate, 0)} early` : undefined}
-          />
-        ) : (
-          <StatTile label="On time" value="n/a" detail="Measured by headways for this mode" />
-        )}
-        <StatTile
-          label="Trips judged"
-          value={count(s?.judged)}
-          detail={s ? `${pct(s.judged_share, 0)} of tracked trips · ${s.days} day${s.days === 1 ? "" : "s"}` : "No data in this period"}
-        />
+        {tile("unobserved_rate", "trips")}
+        {tile("canceled_rate", "trips")}
+        {tile("on_time_rate", "ontime", props.onTime ? undefined : "Measured by headways for this mode")}
+        {tile("judged_share", "trips")}
       </div>
-
+      <p className="muted small">Select a figure to see it by day, time of day or direction.</p>
       <section className="grid two">
-        <div className="card">
-          <ChartFigure
-            title="Unobserved trips, daily"
-            chart={
-              <LineChart
-                dates={dates}
-                series={[{ id: "u", label: "Unobserved", color: "--series-1", values: route.daily.map((d) => d.unobserved_rate) }]}
-                format={(v) => pct(v, 0)}
-                label={`Route ${route.key}: daily share of trips unobserved`}
-              />
-            }
-            table={
-              <DataTable
-                caption="Daily trip counts"
-                rows={route.daily}
-                rowKey={(d) => d.service_date}
-                columns={[
-                  { label: "Date", render: (d) => dateLabel(d.service_date) },
-                  { label: "Scheduled", num: true, render: (d) => count(d.scheduled) },
-                  { label: "Judged", num: true, render: (d) => count(d.judged) },
-                  { label: "Unobserved", num: true, render: (d) => `${count(d.unobserved)} (${pct(d.unobserved_rate)})` },
-                  { label: "Canceled", num: true, render: (d) => count(d.canceled) },
-                ]}
-              />
-            }
-          />
-        </div>
-        {onTime && (
-          <div className="card">
-            <ChartFigure
-              title="On time at timepoints, daily"
-              chart={
-                <LineChart
-                  dates={dates}
-                  series={[{ id: "o", label: "On time", color: "--series-1", values: route.daily.map((d) => d.on_time_rate) }]}
-                  format={(v) => pct(v, 0)}
-                  yMax={1}
-                  label={`Route ${route.key}: daily share of timepoint departures on time`}
-                />
-              }
-              table={
-                <DataTable
-                  caption="Timepoint departures, daily"
-                  rows={route.daily}
-                  rowKey={(d) => d.service_date}
-                  columns={[
-                    { label: "Date", render: (d) => dateLabel(d.service_date) },
-                    { label: "Judged", num: true, render: (d) => count(d.timepoints_judged) },
-                    { label: "On time", num: true, render: (d) => pct(d.on_time_rate) },
-                    { label: "Late", num: true, render: (d) => pct(d.late_rate) },
-                    { label: "Median delay", num: true, render: (d) => delay(d.median_delay_s) },
-                  ]}
-                />
-              }
-            />
-          </div>
+        <CancellationPanel detail={detail ?? undefined} periodLabel={WINDOW_LABEL[win].toLowerCase()} days={route.trip_detail_days} />
+        <Panel title="Seen briefly" info="Trips with a few position reports, too few or too stationary to count as observed. They stay unobserved.">
+          {s && s.unobserved > 0 ? (
+            <p className="small">
+              {count(s.unobserved_seen_briefly)} of the {count(s.unobserved)} unobserved trips were seen briefly: the feed
+              had a vehicle on the trip for a moment. The rest never appeared.
+            </p>
+          ) : (
+            <p className="empty">No unobserved trips in this period.</p>
+          )}
+          <p className="small panel-links">
+            <a href={`#/routes/${encodeURIComponent(route.key)}?tab=list`}>See the trips</a>
+          </p>
+        </Panel>
+      </section>
+    </>
+  );
+}
+
+/** One metric family (trips or on-time) with its own figure, breakdown and period controls. */
+function MetricTab(props: TabProps & { metrics: MetricId[] }) {
+  const { index, route, query, set, metrics } = props;
+  const metric = pick<MetricId>(query, "metric", metrics, metrics[0]!);
+  const m = METRIC[metric];
+  const byUnavailable = (b: By) =>
+    m.source === "trip_detail" && b === "day"
+      ? "no daily figures"
+      : m.source === "route_daily" && b !== "day"
+        ? "by day only"
+        : undefined;
+  let by = pick<By>(query, "by", ROUTE_BYS, "day");
+  if (byUnavailable(by)) by = ROUTE_BYS.find((b) => !byUnavailable(b)) ?? "day";
+  let period = pick<Period>(query, "period", PERIODS, by === "day" ? "30d" : "7d");
+  if (periodUnavailable(period, by, m)) period = by === "day" ? "30d" : "7d";
+  const view: View = query.view === "table" ? "table" : "chart";
+  const state = { metric, scope: "routes" as const, routes: [route.key, "", ""], period, by };
+  const data = buildResult(state, { index, overview: undefined as never, routeFiles: { [route.key]: route } });
+  const title = `${m.label}, ${BY_LABEL[by].toLowerCase()}`;
+  return (
+    <>
+      <ControlBar>
+        <Segmented
+          label="Figure"
+          value={metric}
+          options={metrics.map((id): Option<MetricId> => ({ value: id, label: METRIC[id].label }))}
+          onChange={(v) => set({ metric: v, by, period })}
+        />
+        <Segmented
+          label="Break down"
+          value={by}
+          options={ROUTE_BYS.map((b): Option<By> => ({ value: b, label: BY_LABEL[b], disabled: byUnavailable(b) }))}
+          onChange={(v) => set({ metric, by: v, period })}
+        />
+        <Segmented
+          label="Period"
+          value={period}
+          options={PERIODS.map((p): Option<Period> => ({ value: p, label: PERIOD_LABEL[p], disabled: periodUnavailable(p, by, m) }))}
+          onChange={(v) => set({ metric, by, period: v })}
+        />
+        <ViewSwitch value={view} onChange={(v) => set({ metric, by, period, view: v })} />
+      </ControlBar>
+      <Panel title={title} info={aboutText(m, index.thresholds)}>
+        <MetricResult metric={m} data={data} view={view} label={`Route ${route.key}: ${title}`} />
+        {by !== "day" && (
+          <p className="muted small footnote">Time of day and direction cover the last {route.trip_detail_days} days at most.</p>
         )}
-      </section>
+      </Panel>
+    </>
+  );
+}
 
-      <section className="grid two">
-        <div className="card">
-          <h2>By time of day</h2>
-          <p className="muted small">
-            Share of judged trips unobserved, by scheduled start, over the last {route.trip_detail_days} day
-            {route.trip_detail_days === 1 ? "" : "s"} with data.
-          </p>
-          <MeterList label="Unobserved rate by time of day" rows={bandRows} />
-        </div>
-        <div className="card">
-          <h2>By direction</h2>
+function HeadwaysTab(props: TabProps) {
+  const { index, route, query, set } = props;
+  const metric = pick<MetricId>(query, "metric", HEADWAY_METRICS, "bunching_rate");
+  const m = METRIC[metric];
+  const period = pick<Period>(query, "period", ["7d", "30d", "all"], "30d");
+  const view: View = query.view === "table" ? "table" : "chart";
+  const data = buildResult(
+    { metric, scope: "routes", routes: [route.key, "", ""], period, by: "day" },
+    { index, overview: undefined as never, routeFiles: { [route.key]: route } },
+  );
+  const rows = [...route.headways].reverse();
+  return (
+    <>
+      <ControlBar>
+        <Segmented
+          label="Figure"
+          value={metric}
+          options={HEADWAY_METRICS.map((id): Option<MetricId> => ({ value: id, label: METRIC[id].label }))}
+          onChange={(v) => set({ metric: v, period })}
+        />
+        <Segmented
+          label="Period"
+          value={period}
+          options={(["7d", "30d", "all"] as Period[]).map((p) => ({ value: p, label: PERIOD_LABEL[p] }))}
+          onChange={(v) => set({ metric, period: v })}
+        />
+        <ViewSwitch value={view} onChange={(v) => set({ metric, period, view: v })} />
+      </ControlBar>
+      <Panel
+        title={view === "chart" ? `${m.label}, by day and direction` : "Every headway figure, by day and direction"}
+        info={aboutText(m, index.thresholds)}
+      >
+        {view === "chart" ? (
+          <MetricResult metric={m} data={data} view="chart" label={`Route ${route.key}: ${m.label} by day`} />
+        ) : (
           <DataTable
-            rows={route.directions}
-            rowKey={(d) => d.direction_id ?? "none"}
-            columns={[
-              { label: "Direction", render: (d) => directionLabel(d.direction_id) },
-              { label: "Judged", num: true, render: (d) => count(d.judged) },
-              { label: "Unobserved", num: true, render: (d) => `${count(d.unobserved)} (${pct(d.unobserved_rate)})` },
-              { label: "Canceled", num: true, render: (d) => count(d.canceled) },
-            ]}
-          />
-        </div>
-      </section>
-
-      {route.headways.length > 0 && (
-        <section className="card">
-          <h2>Headways</h2>
-          <p className="muted small">
-            Time between consecutive departures at timepoints. Bunched: under {index.thresholds.bunch_ratio * 100}% of
-            the scheduled headway; gap: over {index.thresholds.gap_ratio}×. Excess wait is the extra average wait
-            compared with the schedule.
-          </p>
-          <DataTable
-            rows={[...route.headways].reverse()}
+            caption="Headways by day and direction"
+            rows={rows}
             rowKey={(h) => `${h.service_date}-${h.direction_id}`}
             columns={[
               { label: "Date", render: (h) => dateLabel(h.service_date) },
               { label: "Direction", render: (h) => directionLabel(h.direction_id) },
               { label: "Scheduled", num: true, render: (h) => duration(h.scheduled_headway_median_s) },
               { label: "Observed median", num: true, render: (h) => duration(h.observed_headway_median_s) },
-              { label: "Headways", num: true, render: (h) => count(h.headways) },
+              { label: "Gaps measured", num: true, render: (h) => count(h.headways) },
               { label: "Bunched", num: true, render: (h) => pct(h.bunching_rate) },
-              { label: "Gaps", num: true, render: (h) => pct(h.gap_rate) },
+              { label: "Long gaps", num: true, render: (h) => pct(h.gap_rate) },
               { label: "Excess wait", num: true, render: (h) => duration(h.excess_wait_s) },
               { label: "", render: (h) => (h.low_coverage ? <WarningBadge>Low coverage</WarningBadge> : null) },
             ]}
           />
-        </section>
-      )}
-
-      <section className="card">
-        <h2>Unobserved trips</h2>
-        <p className="muted small">
-          Scheduled trips that never appeared in the real-time feed, last {route.trip_detail_days} day
-          {route.trip_detail_days === 1 ? "" : "s"}. "Seen briefly" trips had a few reports, too few to count as observed.
+        )}
+        <p className="muted small footnote">
+          Headways are measured on frequent stretches of service (scheduled every{" "}
+          {index.thresholds.frequent_max_headway_s / 60} minutes or better). Days marked low coverage had fewer than{" "}
+          {pct(index.thresholds.headway_min_observed_share, 0)} of trips observed, so their gaps partly reflect missing
+          data.
         </p>
+      </Panel>
+    </>
+  );
+}
+
+function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) => void }) {
+  const { route, query, set } = props;
+  const kinds: ("all" | TripKind)[] = ["all", "unobserved", "canceled", "canceled_then_ran"];
+  const kind = pick(query, "kind", kinds, "all");
+  const counts = Object.fromEntries(kinds.map((k) => [k, route.trip_list.filter((t) => k === "all" || t.kind === k).length]));
+  const trips = route.trip_list.filter((t) => kind === "all" || t.kind === kind).reverse(); // newest first
+  return (
+    <>
+      <ControlBar>
+        <Segmented
+          label="Show"
+          value={kind}
+          options={kinds.map((k) => ({ value: k, label: `${k === "all" ? "All" : KIND_LABEL[k]} (${counts[k]})` }))}
+          onChange={(v) => set({ kind: v })}
+        />
+      </ControlBar>
+      <Panel
+        title="Trips behind the numbers"
+        info={
+          <>
+            Last {route.trip_detail_days} days. Unobserved trips never appeared in the feed ("seen briefly" ones had a few
+            reports, too few to count). Canceled trips were marked canceled and didn't run. "Shown canceled, ran" trips
+            were marked canceled at some point but ran: they count as normal trips.
+          </>
+        }
+      >
         <DataTable
           rows={trips.slice(0, TRIP_LIST_LIMIT)}
           rowKey={(t) => `${t.service_date}-${t.trip_id}`}
-          empty="No unobserved trips in this period."
+          empty="No trips of this kind in the period."
           columns={[
             { label: "Date", render: (t) => dateLabel(t.service_date) },
             { label: "Scheduled start", render: (t) => localTime(t.start_local, t.service_date) },
             { label: "Direction", render: (t) => directionLabel(t.direction_id) },
+            { label: "What happened", render: (t) => KIND_LABEL[t.kind] + (t.seen_briefly ? ", seen briefly" : "") },
+            { label: "Cancellation shown", render: (t) => noticeLabel(t.notice_s) },
             { label: "Trip ID", render: (t) => <code>{t.trip_id}</code> },
-            { label: "Note", render: (t) => (t.seen_briefly ? "Seen briefly" : "") },
           ]}
         />
         {trips.length > TRIP_LIST_LIMIT && (
@@ -209,7 +310,15 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; initial
             Showing the latest {TRIP_LIST_LIMIT} of {count(trips.length)}.
           </p>
         )}
-      </section>
+      </Panel>
     </>
   );
 }
+
+function noticeLabel(s: number | null): string {
+  if (s === null) return "";
+  if (s < 0) return `${duration(-s)} after the start`;
+  if (s >= 3600) return `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min before`;
+  return `${duration(s)} before`;
+}
+
