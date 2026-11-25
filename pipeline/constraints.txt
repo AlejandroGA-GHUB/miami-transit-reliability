@@ -1,0 +1,22 @@
+# Exact versions for every runtime dependency, used by all workflows (`pip install -c constraints.txt`).
+# Numeric libraries and the platform can change floating-point results, and a one-ulp difference can move a
+# stop time across an on-time boundary, so published days come from one fixed environment: this file, plus
+# the runner image and Python pinned in the workflows (ubuntu-26.04, 3.12.16). Each run record lists the
+# environment that made it. Upgrade deliberately: change a version, re-run a published date with
+# `daily --no-publish`, and log any difference (spec §18).
+boto3==1.44.11
+botocore==1.44.11
+gtfs-realtime-bindings==3.0.0
+jmespath==1.1.0
+numpy==2.5.5
+polars==2.2.0
+polars-runtime-32==2.2.0
+protobuf==7.36.2
+python-dateutil==2.9.0.post0
+python-dotenv==1.2.4
+pyyaml==6.0.4
+s3transfer==0.19.3
+six==1.17.0
+tzdata==2026.6
+urllib3==2.8.0
+zstandard==0.25.0

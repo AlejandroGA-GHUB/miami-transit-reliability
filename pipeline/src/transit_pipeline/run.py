@@ -7,7 +7,9 @@ import hashlib
 import io
 import json
 import os
+import platform
 import subprocess
+import sys
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -79,6 +81,19 @@ def pipeline_version() -> str:
         return out.stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
+
+
+@functools.cache
+def environment() -> dict:
+    """Besides the code, what can change floating-point results: Python, the platform and the numeric libraries.
+    Published days come from one environment (constraints.txt on GitHub's Linux runner)."""
+    from importlib.metadata import version
+
+    return {
+        "python": platform.python_version(),
+        "platform": f"{sys.platform}-{platform.machine().lower()}",
+        "packages": {p: version(p) for p in ("numpy", "polars", "protobuf")},
+    }
 
 
 def process_service_date(
@@ -163,6 +178,7 @@ def process_service_date(
         "service_date": service_date.isoformat(),
         "final": final,
         "pipeline_version": pipeline_version(),
+        "environment": environment(),
         "thresholds": {k: sorted(v) if isinstance(v, frozenset) else v for k, v in thresholds.__dict__.items()},
         "schedule": {"key": sel.version.key, "sha256": sel.sha256, "selection": sel.reason},
         "observation_window_utc": [w.isoformat() for w in window],

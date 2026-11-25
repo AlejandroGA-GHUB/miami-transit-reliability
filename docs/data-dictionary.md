@@ -26,10 +26,13 @@ processed/{agency}/
   strings, exactly as in the GTFS schedule or the real-time feed. `route_type` follows GTFS: `3` bus,
   `1` Metrorail, `0` Metromover.
 - **Files** are Parquet (zstd). The run record lists the SHA-256 of each data file. Re-running a date with
-  the same inputs and code gives byte-identical files.
+  the same inputs, code and environment gives byte-identical files. Published dates are made only by the
+  nightly workflow (GitHub's Linux runner, libraries pinned in `pipeline/constraints.txt`); another platform
+  can differ in the last floating-point digit, enough to move a rare stop time across an on-time boundary.
 - **Empty values.** A null means "not defined" (e.g. a rate with nothing to divide by), never zero.
 - Each date is published once. Fixes to the method apply to later dates; the run record's
-  `pipeline_version` says which code made a file.
+  `pipeline_version` says which code made a file. The one exception: before launch, the first week
+  (Nov 18–24, 2026) was republished with the corrected rules (spec §18, 2026-11-25).
 
 ## trips
 
@@ -175,6 +178,7 @@ of a schedule change.
 | `agency`, `service_date` | What was processed. |
 | `final` | The real-time data for the date was complete when processed. |
 | `pipeline_version` | Git commit of the code. |
+| `environment` | `python` version, `platform` and the versions of the numeric `packages` (numpy, polars, protobuf). Records from before Nov 25, 2026 don't have it. |
 | `thresholds` | Every threshold used (from `pipeline/config.yaml`). |
 | `schedule` | The schedule version used: object `key`, `sha256`, and `selection` (why it was chosen). |
 | `observation_window_utc` | The span of real-time data read: first scheduled departure − 1 h to last scheduled arrival + 1 h. |

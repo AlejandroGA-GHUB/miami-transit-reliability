@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from datetime import UTC, datetime, timedelta
 
@@ -177,6 +178,15 @@ def cmd_daily(args: argparse.Namespace) -> int:
     from .run import utcnow
     from .storage import r2_store_from_env
 
+    if not args.no_publish and not os.environ.get("GITHUB_ACTIONS") and not args.allow_local_publish:
+        # Floating-point results differ slightly by platform, so published days come only from the workflow's
+        # pinned Linux environment (constraints.txt). Re-publish by dispatching the Daily pipeline workflow.
+        print(
+            "refusing to publish outside GitHub Actions: use --no-publish, or dispatch the Daily pipeline workflow "
+            "(--allow-local-publish overrides, e.g. during a GitHub outage)",
+            file=sys.stderr,
+        )
+        return 2
     config = Path(args.config) if args.config else None
     results = run_daily(
         r2_store_from_env(),
@@ -248,6 +258,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--no-publish", action="store_true", help="process and check only; write nothing to R2")
     p.add_argument("--out", help="also write the outputs to this local directory")
     p.add_argument("--config", help="config YAML (default: pipeline/config.yaml)")
+    p.add_argument(
+        "--allow-local-publish", action="store_true", help="publish from outside GitHub Actions (emergencies only)"
+    )
     p.set_defaults(func=cmd_daily)
 
     p = sub.add_parser("site-data", help="build the dashboard JSON from the published outputs")
