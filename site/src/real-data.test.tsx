@@ -55,9 +55,9 @@ describe.skipIf(!present)("real site data", () => {
               );
               expect(html, JSON.stringify(query)).not.toMatch(BAD);
             }
-  });
+  }, 120_000); // ~2,300 renders: a few seconds locally, longer on CI runners
 
-  it("renders every route file and tab cleanly", () => {
+  it("renders every route file and tab cleanly", { timeout: 120_000 }, () => {
     const index = read<SiteIndex>("index.json");
     expect(index.routes.length).toBeGreaterThan(0);
     for (const ref of index.routes) {
