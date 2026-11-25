@@ -27,7 +27,9 @@ scope:
     - AVTGRN    # Aventura
     - AVTPUR
     - AVTYEL
-    - CGABGA    # Coral Gables
+    - CGABDT    # Coral Gables (CGABDT, CGABSL added 2026-11-25)
+    - CGABGA
+    - CGABSL
     - DLOOP1    # Doral
     - DLOOP2
     - DLOOP3
@@ -37,6 +39,15 @@ scope:
     - HOMECR    # Homestead
     - HOMEDT
     - HOMELR
+    - MB-COL    # Miami Beach (added 2026-11-25: new in the schedule from Nov 23, 0 reports)
+    - MB-MID
+    - MB-NBL
+    - MB-SBLA
+    - MB-SBLB
+    - MGDBLU    # Miami Gardens (added 2026-11-25: new in the schedule from Nov 23, 0 reports)
+    - MGDGRN
+    - MGDORG
+    - MGDRED
     - MIAALP    # City of Miami trolley
     - MIABIS
     - MIABRK
@@ -60,6 +71,7 @@ scope:
     - NOMORG
     - NOMRED
     - OPALCKA   # Opa-locka
+    - OPALKAN   # added 2026-11-25: Saturday-only, 0 reports on Nov 21
     - PALPNR    # Palmetto Bay
     - SUNNYOR   # Sunny Isles Beach
     - SUNNYBL   # added 2026-11-19: 8 judged trips, 0 observed on the first full day (Nov 18)
