@@ -1,4 +1,5 @@
-"""Deletes compacted raw archives past the retention period (spec §10.4; decided 2026-11-18: 90 days).
+"""Deletes compacted raw archives past the retention period (spec §10.4; 90 days from 2026-11-18,
+60 days from 2026-11-25 when positions went to every 20 s).
 
 An archive for UTC day D feeds service dates D-1 (trips after midnight) and D. It is deleted only when it
 is older than the retention period AND a processed run for both of those service dates is stored in R2,

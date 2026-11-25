@@ -26,6 +26,13 @@ export function dueFeeds(scheduledMs: number): FeedConfig[] {
   return FEEDS.filter((f) => minute % f.everyMinutes === 0);
 }
 
+/** Seconds past the minute at which `feed` is fetched in the minute starting at `minuteMs`. */
+export function fetchSeconds(feed: FeedConfig, minuteMs: number): readonly number[] {
+  let seconds: readonly number[] = [0];
+  for (const c of feed.cadence) if (c.fromMs <= minuteMs) seconds = c.seconds;
+  return seconds;
+}
+
 function describeError(e: unknown, secret: string): string {
   const msg = e instanceof Error ? `${e.name}: ${e.message}` : String(e);
   return secret ? msg.replaceAll(secret, "<redacted>") : msg;
@@ -119,12 +126,27 @@ export async function collectFeed(
   return { feed: feed.name, key, ok: body !== undefined, status, bytes, latencyMs, attempts, ...(error && { error }) };
 }
 
-/** Cron times should already be on the minute; flooring guarantees one object per feed per minute. */
+/** Cron times should already be on the minute; flooring guarantees one object per feed per slot. */
 export function floorToMinute(ms: number): number {
   return Math.floor(ms / 60_000) * 60_000;
 }
 
-export async function runMinute(env: Env, scheduledTime: number, fetchFn: FetchFn, now: Clock): Promise<MinuteResult> {
+export type Sleep = (ms: number) => Promise<void>;
+const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * One cron run per minute fetches every slot due in that minute, waiting for the later ones (:20, :40).
+ * Waiting costs no CPU time; a scheduled run may last 15 minutes and make 50 subrequests (Cloudflare's
+ * limits, read 2026-11-25), and a minute uses at most 13 (1 read, 4 slots x 2 attempts, 4 writes).
+ * Each slot waits independently, so a slow fetch doesn't delay the next one.
+ */
+export async function runMinute(
+  env: Env,
+  scheduledTime: number,
+  fetchFn: FetchFn,
+  now: Clock,
+  sleep: Sleep = realSleep,
+): Promise<MinuteResult> {
   const scheduledMs = floorToMinute(scheduledTime);
   const state = await readControlState(env.BUCKET, env.AGENCY);
   const due = dueFeeds(scheduledMs);
@@ -134,6 +156,13 @@ export async function runMinute(env: Env, scheduledTime: number, fetchFn: FetchF
     if (skip) paused.push(f.name);
     return !skip;
   });
-  const feeds = await Promise.all(toFetch.map((f) => collectFeed(env, f, scheduledMs, fetchFn, now)));
+  const slots = toFetch.flatMap((f) => fetchSeconds(f, scheduledMs).map((s) => ({ f, at: scheduledMs + s * 1000 })));
+  const feeds = await Promise.all(
+    slots.map(async ({ f, at }) => {
+      const wait = at - now();
+      if (wait > 0) await sleep(wait);
+      return collectFeed(env, f, at, fetchFn, now);
+    }),
+  );
   return { scheduledAt: new Date(scheduledMs).toISOString(), paused, feeds, ...(state.note && { note: state.note }) };
 }

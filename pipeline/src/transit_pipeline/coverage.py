@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
-from .agencies import Agency
+from .agencies import Agency, FeedSchedule
 from .archive import read_archive
 from .compact import archive_key, raw_day_prefix
 from .storage import Store
@@ -47,21 +47,12 @@ class FeedCoverage:
         return {**asdict(self), "coverage": self.coverage, "bytes_avg": self.bytes_avg}
 
 
-def expected_slots(day: str, every_minutes: int, start: datetime, end: datetime) -> list[datetime]:
-    """Slots of a UTC day within [start, end], aligned to whole minutes divisible by every_minutes."""
+def expected_slots(day: str, feed: FeedSchedule, start: datetime, end: datetime) -> list[datetime]:
+    """The feed's scheduled fetches on a UTC day within [start, end]."""
     d0 = datetime.combine(date.fromisoformat(day), datetime.min.time(), tzinfo=UTC)
     lo = max(d0, start)
-    hi = min(d0 + timedelta(days=1) - timedelta(minutes=1), end)
-    slots: list[datetime] = []
-    t = lo.replace(second=0, microsecond=0)
-    if t < lo:
-        t += timedelta(minutes=1)
-    while t <= hi:
-        minute_index = int(t.timestamp()) // 60
-        if minute_index % every_minutes == 0:
-            slots.append(t)
-        t += timedelta(minutes=1)
-    return slots
+    hi = min(d0 + timedelta(days=1) - timedelta(microseconds=1), end)
+    return feed.slots(lo, hi) if lo <= hi else []
 
 
 def _slot_of(name: str) -> str:
@@ -94,13 +85,13 @@ def observed(store: Store, agency: str, feed: str, day: str) -> tuple[str, dict[
     return ("+".join(sources) or "none"), found
 
 
-def day_coverage(store: Store, agency: Agency, feed: str, every_minutes: int, day: str, now: datetime) -> FeedCoverage:
+def day_coverage(store: Store, agency: Agency, feed: FeedSchedule, day: str, now: datetime) -> FeedCoverage:
     # The current minute's run may still be in flight; only judge slots at least 2 minutes old.
     end = now.replace(second=0, microsecond=0) - timedelta(minutes=2)
-    slots = expected_slots(day, every_minutes, agency.collection_start, end)
-    source, found = observed(store, agency.key, feed, day)
+    slots = expected_slots(day, feed, agency.collection_start, end)
+    source, found = observed(store, agency.key, feed.name, day)
 
-    cov = FeedCoverage(agency.key, feed, day, source, expected=len(slots), captured=0, failed=0)
+    cov = FeedCoverage(agency.key, feed.name, day, source, expected=len(slots), captured=0, failed=0)
     if slots:
         cov.window_start = slots[0].isoformat().replace("+00:00", "Z")
         cov.window_end = slots[-1].isoformat().replace("+00:00", "Z")

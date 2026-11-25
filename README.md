@@ -17,7 +17,7 @@ An open-source project that records Miami-Dade Transit's real-time vehicle data 
 
 ```mermaid
 flowchart LR
-  feed["Swiftly GTFS-RT<br/>vehicle positions, trip updates"] -->|every minute| worker
+  feed["Swiftly GTFS-RT<br/>vehicle positions, trip updates"] -->|every 20 s| worker
   gtfs["County GTFS schedule"] -->|daily| worker
   subgraph cf["Cloudflare free tier"]
     worker["collector/<br/>Worker (cron)"] -->|raw snapshots| r2[("R2 bucket")]
@@ -35,12 +35,12 @@ flowchart LR
 
 | Part | Tech | Role |
 |---|---|---|
-| `collector/` | TypeScript, Cloudflare Worker + R2 | Saves GTFS-RT snapshots unchanged (vehicle positions every minute, trip updates every 5), archives the static schedule daily, checks R2 usage hourly, and starts the nightly chain |
+| `collector/` | TypeScript, Cloudflare Worker + R2 | Saves GTFS-RT snapshots unchanged (vehicle positions every 20 seconds, trip updates every 5 minutes), archives the static schedule daily, checks R2 usage hourly, and starts the nightly chain |
 | `pipeline/` | Python (Polars, NumPy) | Per service day, reproducible: schedule version selection, trip matching, stop-time estimates, metrics, checks, Parquet output |
 | `site/` | React + Vite, Cloudflare Pages | Static dashboard built from the published data each night |
 | `docs/` | Markdown | [Spec and decision log](docs/spec.md), [methodology](docs/methodology.md), [data dictionary](docs/data-dictionary.md) |
 
-Everything runs on free tiers (Cloudflare Workers, R2 and Pages; GitHub Actions). Raw snapshots are kept for 90 days as compressed daily archives; processed tables are kept indefinitely.
+Everything runs on free tiers (Cloudflare Workers, R2 and Pages; GitHub Actions). Raw snapshots are kept for 60 days as compressed daily archives; processed tables are kept indefinitely.
 
 ## Development
 

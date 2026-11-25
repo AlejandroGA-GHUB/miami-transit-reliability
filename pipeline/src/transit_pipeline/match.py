@@ -32,7 +32,11 @@ def _haversine_m(lat1: pl.Expr, lon1: pl.Expr, lat2: pl.Expr, lon2: pl.Expr) -> 
 
 
 def trip_observations(vp: pl.DataFrame, service_date: date) -> pl.DataFrame:
-    """Per trip_id on the service date: report count, vehicles, first/last seen, progress."""
+    """Per trip_id on the service date: report count, vehicles, first/last seen, progress.
+
+    `n_report_minutes` counts reports at most once per vehicle per snapshot minute, so the observed rule means
+    the same with positions fetched every 60 s (where it equals `n_reports`) or every 20 s (from 2026-11-27).
+    """
     d = format_gtfs_date(service_date)
     reports = (
         vp.filter(pl.col("trip_id").is_not_null() & (pl.col("start_date") == d))
@@ -49,6 +53,7 @@ def trip_observations(vp: pl.DataFrame, service_date: date) -> pl.DataFrame:
         reports.group_by("trip_id")
         .agg(
             n_reports=pl.len(),
+            n_report_minutes=pl.struct("vehicle_id", pl.col("snapshot_utc").dt.truncate("1m")).n_unique(),
             n_vehicles=pl.col("vehicle_id").n_unique(),
             first_seen_utc=pl.col("report_utc").min(),
             last_seen_utc=pl.col("report_utc").max(),
@@ -124,6 +129,7 @@ def classify_trips(
         .join(canceled, on="trip_id", how="left")
         .with_columns(
             n_reports=pl.col("n_reports").fill_null(0),
+            n_report_minutes=pl.col("n_report_minutes").fill_null(0),
             n_vehicles=pl.col("n_vehicles").fill_null(0),
             canceled_in_feed=pl.col("canceled_first_seen_utc").is_not_null(),
             collector_coverage=pl.struct("start_utc", "end_utc").map_elements(
@@ -134,7 +140,7 @@ def classify_trips(
     progressed = (pl.col("stop_sequence_advance").fill_null(0) >= t.min_stop_sequence_advance) | (
         pl.col("straight_line_m").fill_null(0) >= t.min_straight_line_m
     )
-    observed = (pl.col("n_reports") >= t.min_reports) & progressed
+    observed = (pl.col("n_report_minutes") >= t.min_reports) & progressed
     routes = t.not_in_realtime_feed if not_tracked_routes is None else not_tracked_routes
     not_tracked = pl.col("route_short_name").is_in(sorted(routes))
     return df.with_columns(

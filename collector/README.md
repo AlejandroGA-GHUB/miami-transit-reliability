@@ -6,7 +6,7 @@ A Cloudflare Worker that stores Swiftly GTFS-RT snapshots in R2 unchanged. It do
 
 | Cron | Job | R2 operations per run |
 |---|---|---|
-| `* * * * *` | Vehicle positions every minute; trip updates when minute % 5 == 0 | 1 GET (control state) + 1–2 PUTs |
+| `* * * * *` | Vehicle positions at :00, :20 and :40 (once a minute before 2026-11-27 05:00 UTC; the run waits for the later slots); trip updates when minute % 5 == 0 | 1 GET (control state) + 3–4 PUTs |
 | `7 * * * *` | Budget check: sum every object's size, write `control/{agency}/state.json` | 1 LIST per 1,000 objects + 2 PUTs |
 | `15 9 * * *` | Static GTFS: conditional download, stored only if ETag/Last-Modified changed. Then Swiftly's route list (`/info/{agency}/routes`, one request), stored daily | 1 GET + 0–2 PUTs, + 1 PUT |
 | `0 13 * * *` | Start the nightly chain (compaction, then processing and publishing) at 8 AM EST, once yesterday's service day is final; result in `control/{agency}/dispatch.json` | 1 PUT |
@@ -32,9 +32,11 @@ The R2 free tier is a hard cap (see `../CLAUDE.md`). Every hour, the budget chec
 
 | Storage used | Level | Effect |
 |---|---|---|
-| ≥ 40% | `warn` | Logged. From phase 4, the pipeline also opens a GitHub issue |
-| ≥ 50% | `pause-trip-updates` | The collector stops storing trip updates |
-| ≥ 70% | `pause-all` | The collector stops storing anything |
+| ≥ 80% | `warn` | Logged as a `budget-alert` |
+| ≥ 90% | `pause-trip-updates` | The collector stops storing trip updates |
+| ≥ 95% | `pause-all` | The collector stops storing anything |
+
+Levels set by the owner on 2026-11-25 (previously 40/50/70%). Projected use is ~45% after a year, so the warning leaves months to decide.
 
 Pauses lift on their own once storage drops back below the threshold. If the control state can't be read, trip updates are paused.
 

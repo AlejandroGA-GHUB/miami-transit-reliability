@@ -42,10 +42,10 @@ describe("checkBudget", () => {
   });
 
   it.each([
-    [0.39, { pauseTripUpdates: false, pauseAll: false, level: "ok" }],
-    [0.45, { pauseTripUpdates: false, pauseAll: false, level: "warn" }],
-    [0.55, { pauseTripUpdates: true, pauseAll: false, level: "pause-trip-updates" }],
-    [0.75, { pauseTripUpdates: true, pauseAll: true, level: "pause-all" }],
+    [0.79, { pauseTripUpdates: false, pauseAll: false, level: "ok" }],
+    [0.85, { pauseTripUpdates: false, pauseAll: false, level: "warn" }],
+    [0.92, { pauseTripUpdates: true, pauseAll: false, level: "pause-trip-updates" }],
+    [0.96, { pauseTripUpdates: true, pauseAll: true, level: "pause-all" }],
   ])("writes control state that the collector obeys at %s of the allowance", async (fraction, expected) => {
     const bucket = new FakeBucket();
     bucket.seed("raw/miami/big.pb", Math.round(fraction * R2_FREE_STORAGE_BYTES));
@@ -58,7 +58,7 @@ describe("checkBudget", () => {
 
   it("lifts the pause once storage drops back under the threshold", async () => {
     const bucket = new FakeBucket();
-    bucket.seed("raw/miami/big.pb", 0.6 * R2_FREE_STORAGE_BYTES);
+    bucket.seed("raw/miami/big.pb", 0.92 * R2_FREE_STORAGE_BYTES);
     await checkBudget(bucket.asR2(), "miami", T0);
     expect((await readControlState(bucket.asR2(), "miami")).pauseTripUpdates).toBe(true);
 

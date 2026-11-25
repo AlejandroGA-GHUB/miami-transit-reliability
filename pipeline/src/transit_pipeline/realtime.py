@@ -118,6 +118,9 @@ def trip_update_rows(data: bytes, snapshot_utc: datetime) -> list[dict]:
     return rows
 
 
+CHUNK_ROWS = 100_000
+
+
 def snapshot_time(day: str, member_name: str) -> datetime:
     return datetime.strptime(f"{day}{member_name[:6]}", "%Y-%m-%d%H%M%S").replace(tzinfo=UTC)
 
@@ -125,6 +128,9 @@ def snapshot_time(day: str, member_name: str) -> datetime:
 def decode_members(feed: str, day: str, members: Iterable[Member]) -> tuple[pl.DataFrame, list[str]]:
     """Decodes every .pb member of a day; returns the table and the names that failed to decode."""
     decode, schema = (vehicle_rows, VP_SCHEMA) if feed == "vehicle-positions" else (trip_update_rows, TU_SCHEMA)
+    # Rows become a table every CHUNK snapshots: a day of 20 s positions is ~2.5 million rows, too many to hold
+    # as Python dicts at once on the CI runner.
+    frames: list[pl.DataFrame] = [pl.DataFrame(schema=schema)]
     rows: list[dict] = []
     failed: list[str] = []
     for m in members:
@@ -134,4 +140,9 @@ def decode_members(feed: str, day: str, members: Iterable[Member]) -> tuple[pl.D
             rows.extend(decode(m.body, snapshot_time(day, m.name)))
         except Exception:  # noqa: BLE001 - a corrupt snapshot is recorded, not fatal
             failed.append(m.name)
-    return pl.DataFrame(rows, schema=schema, orient="row") if rows else pl.DataFrame(schema=schema), failed
+        if len(rows) >= CHUNK_ROWS:
+            frames.append(pl.DataFrame(rows, schema=schema, orient="row"))
+            rows = []
+    if rows:
+        frames.append(pl.DataFrame(rows, schema=schema, orient="row"))
+    return pl.concat(frames, rechunk=True), failed

@@ -130,9 +130,11 @@ headways:
   min_observed_share: 0.8
 
 retention:
-  # Compacted raw archives (measured 2026-11-18: 16.0 MB per UTC day) are deleted after this many days,
-  # once both service dates they feed are processed. ~1.5 GB steady state. Processed outputs are kept forever.
-  raw_archive_days: 90
+  # Compacted raw archives are deleted after this many days, once both service dates they feed are processed.
+  # Measured 2026-11-18: 16.0 MB per UTC day; with positions every 20 s from Nov 27, ~30 MB projected
+  # (to be replaced by the measured size), ~1.8 GB steady state. 90 days until 2026-11-25; 60 keeps the
+  # projected total under 50% of R2's 10 GB for the first year. Processed outputs are kept forever.
+  raw_archive_days: 60
 
 daily:
   # The nightly job (.github/workflows/daily-pipeline.yml) processes every unpublished service date from

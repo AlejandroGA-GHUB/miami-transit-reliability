@@ -86,10 +86,10 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
 
 
 def load_retention_days(path: Path | None = None) -> int:
-    """retention.raw_archive_days from config.yaml (decided 2026-11-18: 90)."""
+    """retention.raw_archive_days from config.yaml (90 from 2026-11-18; 60 from 2026-11-25, with 20 s positions)."""
     path = path or DEFAULT_PATH
     raw = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
-    return int((raw or {}).get("retention", {}).get("raw_archive_days", 90))
+    return int((raw or {}).get("retention", {}).get("raw_archive_days", 60))
 
 
 @dataclass(frozen=True)

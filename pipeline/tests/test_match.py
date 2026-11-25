@@ -81,6 +81,19 @@ def test_repeated_reports_across_snapshots_count_once() -> None:
     assert obs.row(0, named=True)["n_reports"] == 2
 
 
+def test_reports_count_once_per_vehicle_per_minute_for_the_observed_rule() -> None:
+    # Three new positions within one minute (20 s polling): enough reports, but seen for only a minute.
+    fast = classify(vp("T1", [0, 1 / 3, 2 / 3]))
+    assert fast["T1"]["n_reports"] == 3 and fast["T1"]["n_report_minutes"] == 1
+    assert fast["T1"]["status"] == "unobserved" and fast["T1"]["seen_briefly"]
+    # Spread over three minutes it is observed, as with 60 s polling.
+    spread = classify(vp("T1", [0, 1 / 3, 1, 4 / 3, 2]))
+    assert spread["T1"]["n_report_minutes"] == 3 and spread["T1"]["status"] == "observed"
+    # At 60 s polling the two counts are the same.
+    once = trip_observations(vp("T1", [0, 2, 4, 6]), D).row(0, named=True)
+    assert once["n_reports"] == once["n_report_minutes"] == 4
+
+
 def test_reports_for_other_service_dates_are_ignored() -> None:
     r = classify(vp("T1", [0, 2, 4, 6], start_date="20261116"))
     assert r["T1"]["status"] == "unobserved" and r["T1"]["n_reports"] == 0

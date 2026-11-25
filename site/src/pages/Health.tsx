@@ -43,8 +43,8 @@ export function HealthView(props: { index: SiteIndex; health: FeedHealth }) {
       <div className="page-head">
         <h1>Feed health</h1>
         <p className="muted">
-          How complete the data behind each day is. The collector saves the real-time feed every minute (vehicle
-          positions) and every 5 minutes (trip updates); a day's numbers are only as good as what it captured.
+          How complete the data behind each day is. The collector saves vehicle positions every 20 seconds (every
+          minute before Nov 27, 2026) and trip updates every 5 minutes; a day's numbers are only as good as what it captured.
         </p>
       </div>
       <div className="card">
@@ -97,7 +97,7 @@ export function HealthView(props: { index: SiteIndex; health: FeedHealth }) {
         <section className="card">
           <h2>How accurate are the estimated stop times?</h2>
           <p>
-            Stop times are estimated from vehicle positions reported every minute or so. Two checks, on{" "}
+            Stop times are estimated from vehicle positions, fetched every 20 seconds (every minute before Nov 27, 2026). Two checks, on{" "}
             {dateLabel(latest.service_date, true)}:
           </p>
           <DataTable

@@ -97,7 +97,7 @@ def cmd_coverage(args: argparse.Namespace) -> int:
     worst = 1.0
     for day in days:
         for feed in agency.feeds:
-            c = day_coverage(store, agency, feed.name, feed.every_minutes, day, now)
+            c = day_coverage(store, agency, feed, day, now)
             if args.json:
                 print(json.dumps(c.to_dict()), flush=True)
                 continue

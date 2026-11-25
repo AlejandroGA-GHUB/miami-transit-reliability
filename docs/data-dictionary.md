@@ -52,6 +52,7 @@ carry.
 | `end_utc` | datetime | Scheduled arrival at the last stop. |
 | `stop_count` | uint32 | Stops in the trip. |
 | `n_reports` | uint32 | Distinct position reports for this trip on this date (a report repeated in later snapshots counts once). 0 if never seen. |
+| `n_report_minutes` | uint32 | Reports counted at most once per vehicle per snapshot minute; the observed rule uses this. Equal to `n_reports` while positions were fetched every minute (before 2026-11-27). |
 | `n_vehicles` | uint32 | Distinct vehicles that reported this trip. |
 | `first_seen_utc` | datetime | First report time. Null if never seen. |
 | `last_seen_utc` | datetime | Last report time. Null if never seen. |
@@ -71,7 +72,7 @@ carry.
    automatically. Every trip of the route gets this status, observed or not (`n_reports` still shows any
    reports). Before Nov 26, 2026 the route list wasn't collected and an observed trip stayed `observed`;
    none of the not-tracked routes had an observed trip on those dates.
-2. `observed`: at least `min_reports` reports, and the vehicle made progress (`stop_sequence_advance` ≥
+2. `observed`: `n_report_minutes` ≥ `min_reports`, and the vehicle made progress (`stop_sequence_advance` ≥
    `min_stop_sequence_advance` or `straight_line_m` ≥ `min_straight_line_m`). Observed wins over a
    cancellation.
 3. `canceled`: `canceled_in_feed`.
@@ -172,7 +173,7 @@ of a schedule change.
 | Column | Type | Meaning |
 |---|---|---|
 | `trip_id` | string | Trip ID as reported. |
-| `n_reports`, `n_vehicles`, `first_seen_utc`, `last_seen_utc`, `stop_sequence_advance`, `straight_line_m` | | As in `trips`. |
+| `n_reports`, `n_report_minutes`, `n_vehicles`, `first_seen_utc`, `last_seen_utc`, `stop_sequence_advance`, `straight_line_m` | | As in `trips`. |
 
 ## Run record (`runs/service_date=D.json`)
 
@@ -186,7 +187,7 @@ of a schedule change.
 | `schedule` | The schedule version used: object `key`, `sha256`, and `selection` (why it was chosen). |
 | `observation_window_utc` | The span of real-time data read: first scheduled departure − 1 h to last scheduled arrival + 1 h. |
 | `input_snapshots` | Snapshots read per feed and UTC day, within the window. |
-| `collector` | Per feed: `expected` collector runs in the window (every minute for vehicle positions, every 5 minutes for trip updates, from the collector's start), `captured` (stored), `failed` (fetch failed and was logged). Missing = expected − captured − failed. |
+| `collector` | Per feed: `expected` collector fetches in the window (vehicle positions every minute, and at :00, :20 and :40 of every minute from 2026-11-27 05:00 UTC; trip updates every 5 minutes; from the collector's start), `captured` (stored), `failed` (fetch failed and was logged). Missing = expected − captured − failed. |
 | `decode_failures` | Snapshots that couldn't be decoded. |
 | `scheduled_trips`, `status_counts` | Trip totals, by status. |
 | `unmatched_trip_ids` | Rows in `unmatched_trips`. |

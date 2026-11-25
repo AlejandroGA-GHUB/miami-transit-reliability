@@ -15,7 +15,7 @@ export function MethodologyView(props: { index: SiteIndex }) {
         <h2>Data</h2>
         <p>
           A collector saves the county's public real-time feed (GTFS-Realtime, served by Swiftly): vehicle positions
-          every minute and trip updates every 5 minutes. The county's published schedule (GTFS) is archived every day.
+          every 20 seconds (every minute before Nov 27, 2026) and trip updates every 5 minutes. The county's published schedule (GTFS) is archived every day.
           Each service day is compared with the schedule version that was in effect that day.
         </p>
         <p>

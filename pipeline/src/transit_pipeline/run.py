@@ -17,7 +17,7 @@ from pathlib import Path
 import polars as pl
 
 from .accuracy import accuracy_summary
-from .agencies import Agency
+from .agencies import Agency, FeedSchedule
 from .arrivals import infer_arrivals
 from .config import Thresholds
 from .gtfs_time import service_day_origin
@@ -78,12 +78,9 @@ def _utc_days(start: datetime, end: datetime) -> list[str]:
     return days
 
 
-def expected_slots(start: datetime, end: datetime, every_minutes: int, collection_start: datetime) -> int:
-    """Collector runs scheduled in [start, end]: minutes divisible by `every_minutes`, from collection start."""
-    a = max(start, collection_start)
-    first = -(-int(a.timestamp()) // 60 // every_minutes) * every_minutes  # ceil to the feed's cadence
-    last = int(end.timestamp()) // 60 // every_minutes * every_minutes
-    return max(0, (last - first) // every_minutes + 1)
+def expected_slots(start: datetime, end: datetime, feed: FeedSchedule, collection_start: datetime) -> int:
+    """Collector fetches scheduled in [start, end], from collection start, at the feed's cadence on each date."""
+    return len(feed.slots(max(start, collection_start), end))
 
 
 @functools.cache
@@ -137,7 +134,7 @@ def process_service_date(
     captured: list[datetime] = []
     collector = {
         f.name: {
-            "expected": expected_slots(*window, f.every_minutes, agency.collection_start),
+            "expected": expected_slots(*window, f, agency.collection_start),
             "captured": 0,
             "failed": 0,
         }

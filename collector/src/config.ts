@@ -7,12 +7,40 @@ export interface FeedConfig {
   everyMinutes: number;
   /** Larger responses are rejected rather than stored (runaway guard). */
   maxBytes: number;
+  /**
+   * Seconds past the minute of each fetch in a due minute, and from when (UTC ms). The history is kept so the
+   * pipeline knows which snapshots were expected on any past date (pipeline agencies.py mirrors it).
+   */
+  cadence: readonly { fromMs: number; seconds: readonly number[] }[];
 }
+
+/**
+ * Vehicles report their position every 10-11 s (measured 2026-11-25: 580 vehicles polled 6 times 10 s apart);
+ * fetching once a minute kept one report in six. From this time, positions are fetched at :00, :20 and :40.
+ * Midnight Eastern, so Nov 27 is the first service day collected at 20 s throughout.
+ */
+export const VP_20S_FROM = Date.UTC(2026, 10, 27, 5, 0, 0);
 
 // Measured 2026-11-17: VP ~52 KB, TU ~930-950 KB uncompressed.
 export const FEEDS: readonly FeedConfig[] = [
-  { name: "vehicle-positions", path: "gtfs-rt-vehicle-positions", everyMinutes: 1, maxBytes: 1_000_000 },
-  { name: "trip-updates", path: "gtfs-rt-trip-updates", everyMinutes: 5, maxBytes: 4_000_000 },
+  {
+    name: "vehicle-positions",
+    path: "gtfs-rt-vehicle-positions",
+    everyMinutes: 1,
+    maxBytes: 1_000_000,
+    cadence: [
+      { fromMs: 0, seconds: [0] },
+      { fromMs: VP_20S_FROM, seconds: [0, 20, 40] },
+    ],
+  },
+  // Every 5 minutes is enough: cancellations stay in the feed for hours (median 5.5 h on 2026-11-24).
+  {
+    name: "trip-updates",
+    path: "gtfs-rt-trip-updates",
+    everyMinutes: 5,
+    maxBytes: 4_000_000,
+    cadence: [{ fromMs: 0, seconds: [0] }],
+  },
 ];
 
 export const TRIP_UPDATES_FEED = "trip-updates";
@@ -21,8 +49,8 @@ export const USER_AGENT = "transit-reliability-collector/0.1";
 export const FETCH_TIMEOUT_MS = 10_000;
 /**
  * Swiftly occasionally stalls past the timeout (4 of ~1,300 VP fetches on 2026-11-18). One retry on a
- * timeout, network error or 5xx recovers those within the minute; 4xx and size errors are not retried.
- * Worst case doubles requests to 36 per 15 minutes, against Swiftly's limit of 180.
+ * timeout, network error or 5xx recovers those; 4xx and size errors are not retried. At 20 s positions that is
+ * 48 requests per 15 minutes, 96 if every fetch were retried, against Swiftly's limit of 180.
  */
 export const FETCH_ATTEMPTS = 2;
 export const STATIC_FETCH_TIMEOUT_MS = 60_000;
@@ -54,12 +82,16 @@ export const TOKEN_WARN_DAYS = 14;
  */
 export const R2_FREE_STORAGE_BYTES = 10_000_000_000;
 
-/** Fractions of the free storage allowance. */
+/**
+ * Fractions of the free storage allowance (set by the owner 2026-11-25). Projected use with 20 s positions and
+ * 60-day raw retention is ~45% after a year, so the warning leaves months to decide; a full pause stops nearly
+ * all growth, so 95% can't reach the cap.
+ */
 export const BUDGET = {
-  /** Flag for the user (surfaced by the daily pipeline from phase 4). */
-  warn: 0.4,
+  /** Flag for the owner (the hourly check logs a budget-alert). */
+  warn: 0.8,
   /** Stop storing trip updates, the largest feed. */
-  pauseTripUpdates: 0.5,
+  pauseTripUpdates: 0.9,
   /** Stop storing anything. */
-  pauseAll: 0.7,
+  pauseAll: 0.95,
 } as const;

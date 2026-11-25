@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { collectFeed, dueFeeds, runMinute } from "../src/collect";
-import { FEEDS, FETCH_ATTEMPTS } from "../src/config";
+import { collectFeed, dueFeeds, fetchSeconds, runMinute } from "../src/collect";
+import { FEEDS, FETCH_ATTEMPTS, VP_20S_FROM } from "../src/config";
 import { controlStateKey } from "../src/keys";
 import { SECRET, T0, bytes, makeEnv, steppingClock, stubFetch } from "./helpers";
 
@@ -26,12 +26,26 @@ describe("dueFeeds", () => {
     expect(counts).toEqual({ "vehicle-positions": 1440, "trip-updates": 288 });
   });
 
-  it("stays within the Swiftly limit of 180 requests per 15 minutes", () => {
-    let requests = 0;
-    for (let m = 0; m < 15; m++) requests += dueFeeds(T0 + m * 60_000).length;
-    expect(requests).toBeLessThanOrEqual(180);
-    expect(requests).toBe(18);
-    expect(requests * FETCH_ATTEMPTS).toBeLessThanOrEqual(180); // every fetch retried
+  it("stays within the Swiftly limit of 180 requests per 15 minutes at either cadence", () => {
+    for (const [start, expected] of [
+      [T0, 18],
+      [VP_20S_FROM, 48],
+    ] as const) {
+      let requests = 0;
+      for (let m = 0; m < 15; m++) {
+        const minute = start + m * 60_000;
+        for (const f of dueFeeds(minute)) requests += fetchSeconds(f, minute).length;
+      }
+      expect(requests).toBe(expected);
+      expect(requests * FETCH_ATTEMPTS).toBeLessThanOrEqual(180); // every fetch retried
+    }
+  });
+
+  it("fetches positions every minute before the switch and every 20 s from it", () => {
+    expect(fetchSeconds(VP, VP_20S_FROM - 60_000)).toEqual([0]);
+    expect(fetchSeconds(VP, VP_20S_FROM)).toEqual([0, 20, 40]);
+    expect(fetchSeconds(TU, VP_20S_FROM)).toEqual([0]);
+    expect(new Date(VP_20S_FROM).toISOString()).toBe("2026-11-27T05:00:00.000Z"); // pipeline agencies.py mirrors it
   });
 });
 
@@ -146,6 +160,41 @@ describe("collectFeed", () => {
 
 describe("runMinute", () => {
   const ok = () => stubFetch(() => protobuf(100));
+
+  it("from the switch, fetches positions at :00, :20 and :40, waiting for each slot", async () => {
+    const { env, bucket } = makeEnv();
+    const { fn, calls } = ok();
+    let t = VP_20S_FROM + 1_000; // the cron run starts a second late
+    const waits: number[] = [];
+    const sleep = async (ms: number) => {
+      const until = t + ms;
+      waits.push(ms);
+      await Promise.resolve(); // every slot computes its wait before the clock moves
+      t = Math.max(t, until);
+    };
+    const result = await runMinute(env, VP_20S_FROM, fn, () => t, sleep);
+    expect(calls).toHaveLength(4); // 3 positions + trip updates (a 5-minute boundary)
+    expect(waits.sort((a, b) => a - b)).toEqual([19_000, 39_000]);
+    expect(result.feeds.every((f) => f.ok)).toBe(true);
+    expect([...bucket.objects.keys()].filter((k) => k.startsWith("raw/")).sort()).toEqual([
+      "raw/miami/trip-updates/2026-11-27/050000.pb",
+      "raw/miami/vehicle-positions/2026-11-27/050000.pb",
+      "raw/miami/vehicle-positions/2026-11-27/050020.pb",
+      "raw/miami/vehicle-positions/2026-11-27/050040.pb",
+    ]);
+    expect(bucket.ops).toEqual({ get: 1, put: 4, list: 0 });
+  });
+
+  it("fetches a slot at once when the run starts after it", async () => {
+    const { env } = makeEnv();
+    const { fn, calls } = ok();
+    const waits: number[] = [];
+    await runMinute(env, VP_20S_FROM + 60_000, fn, () => VP_20S_FROM + 60_000 + 25_000, async (ms) => {
+      waits.push(ms);
+    });
+    expect(calls).toHaveLength(3);
+    expect(waits).toEqual([15_000]); // only :40 is still ahead
+  });
 
   it("fetches both feeds in parallel on a 5-minute boundary", async () => {
     const { env, bucket } = makeEnv();

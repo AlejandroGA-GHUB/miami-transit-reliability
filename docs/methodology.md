@@ -8,9 +8,10 @@ for each choice, with the measurements behind them, are in the decision log (spe
 ## 1. Inputs
 
 - **Real-time feed.** Miami-Dade's GTFS-Realtime feed, served by Swiftly. A Cloudflare Worker saves
-  vehicle positions every minute and trip updates every 5 minutes, unchanged, as protobuf snapshots. A
-  failed fetch is retried once and then logged as a failure, so a missed minute is distinguishable from
-  a minute nobody tried to collect.
+  vehicle positions every 20 seconds (every minute before November 27, 2026) and trip updates every 5
+  minutes, unchanged, as protobuf snapshots. Vehicles send a new position every 10–11 seconds, so faster
+  fetching keeps more of them and sharpens every estimated stop time. A failed fetch is retried once and
+  then logged as a failure, so a missed fetch is distinguishable from one nobody tried.
 - **Schedule.** The county's GTFS zip, archived every day. Identical downloads are stored once, and each
   download is recorded as a sighting of that version.
 - **Schedule version for a day.** Among the versions first seen by the end of the service date that have
@@ -51,7 +52,8 @@ Every scheduled trip gets exactly one status. They're checked in this order:
 2. **Observed**: the feed has at least `min_reports` distinct position reports for the trip, and the
    vehicle made progress: its reported stop sequence advanced by at least `min_stop_sequence_advance`, or
    its first and last positions are at least `min_straight_line_m` apart. A report repeated in later
-   snapshots counts once.
+   snapshots counts once, and reports count at most once per vehicle per minute, so "3 reports" means the
+   trip was seen in at least 3 different minutes whether positions were fetched every minute or every 20 s.
 3. **Canceled**: trip updates marked the trip `CANCELED` at some point. Being observed overrides this.
 4. **No data**: the collector captured less than `min_trip_collector_coverage` of the minutes in the
    trip's scheduled span. Left out of every rate rather than counted as unobserved.
