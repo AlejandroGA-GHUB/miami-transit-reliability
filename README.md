@@ -9,7 +9,7 @@ An open-source project that records Miami-Dade Transit's real-time vehicle data 
 - **Headway reliability** on frequent routes (gaps, bunching, excess wait)
 - **Feed health:** how complete and consistent the real-time data is
 
-> **Status:** collecting since 2026-11-17 and processing every night; the dashboard is deployed but unlisted while the first weeks of data are checked. No figures are published yet. Every figure this project publishes comes from measured runs and shows its data coverage.
+> **Status:** collecting since 2026-11-17 and processing every night; the dashboard is deployed at [miamitransitrecord.com](https://miamitransitrecord.com) but unlisted while the first weeks of data are checked. No figures are published yet. Every figure this project publishes comes from measured runs and shows its data coverage.
 
 > **Independence:** not affiliated with Miami-Dade County, DTPW or Swiftly.
 

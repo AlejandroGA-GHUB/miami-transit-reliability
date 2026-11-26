@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   plugins: [react()],
-  // Relative asset paths: the build works from any URL (pages.dev now, the custom domain at launch).
+  // Relative asset paths: the build works from any URL (miamitransitrecord.com, or a preview).
   base: "./",
   test: {
     environment: "node", // pages are rendered to static markup in tests; no DOM needed
