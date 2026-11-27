@@ -45,3 +45,8 @@ def test_checks_catch_count_mismatches_and_duplicates() -> None:
     assert len(errors) == 2 and "appear more than once" in errors[0] and "ghost" in errors[1]
     short = run_checks(trips.head(2), m, z, date(2026, 11, 17), None, jump_points=0.15, jump_min_judged=20)
     assert short["errors"] == ["scheduled trips 2 != independent count 3"]
+    kw = {"jump_points": 0.15, "jump_min_judged": 20}
+    skipped = run_checks(trips.head(2), m, z, date(2026, 11, 17), None, did_not_run_trips=1, **kw)
+    assert skipped["errors"] == []  # a reviewed did-not-run trip left the schedule
+    wrong = run_checks(trips.head(1), m, z, date(2026, 11, 17), None, did_not_run_trips=1, **kw)
+    assert wrong["errors"] == ["scheduled trips 1 + 1 did not run != independent count 3"]

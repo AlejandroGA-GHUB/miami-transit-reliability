@@ -93,6 +93,35 @@ def load_retention_days(path: Path | None = None) -> int:
 
 
 @dataclass(frozen=True)
+class DidNotRun:
+    """A reviewed day when a route the schedule lists did not run (the schedule lacks the holiday exception)."""
+
+    route: str  # route_short_name
+    service_date: date
+    reason: str
+    source: str  # a public page that says the service doesn't run that day
+
+
+def load_did_not_run(path: Path | None = None) -> tuple[DidNotRun, ...]:
+    """The `did_not_run` list from config.yaml. Every entry needs a reason and a source."""
+    path = path or DEFAULT_PATH
+    raw = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}) or {}
+    entries = []
+    for e in raw.get("did_not_run") or []:
+        d = e["date"]
+        entry = DidNotRun(
+            route=str(e["route"]),
+            service_date=d if isinstance(d, date) else date.fromisoformat(str(d)),
+            reason=str(e.get("reason") or ""),
+            source=str(e.get("source") or ""),
+        )
+        if not entry.reason or not entry.source:
+            raise ValueError(f"did_not_run entry for {entry.route} on {entry.service_date} needs a reason and a source")
+        entries.append(entry)
+    return tuple(entries)
+
+
+@dataclass(frozen=True)
 class DailySettings:
     """The `daily` section: which service dates the nightly job processes and the checks it runs (spec §12.2)."""
 

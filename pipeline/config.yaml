@@ -129,6 +129,20 @@ headways:
   # mostly measure what the feed is missing (e.g. Metromover inner loop on 2026-11-18: ~35% observed).
   min_observed_share: 0.8
 
+# Reviewed days a tracked route didn't run although the county's schedule lists it (the schedule lacks the
+# holiday exception). Its trips that day leave the schedule, as if the exception were there, and the run
+# record lists them under did_not_run. Each entry needs a reason and a public source. Re-run (or republish)
+# a date already processed after adding it.
+did_not_run:
+  - route: CGABLE   # Coral Gables Trolley
+    date: "2026-11-26"
+    reason: "Thanksgiving Day: the trolley doesn't run. The feed showed 11 stray reports from 5 vehicles all day; owner alert 2026-11-27."
+    source: "https://www.coralgables.com/department/parking-department/trolley"
+  - route: CGABLE
+    date: "2026-12-25"
+    reason: "Christmas Day: the trolley doesn't run."
+    source: "https://www.coralgables.com/department/parking-department/trolley"
+
 retention:
   # Compacted raw archives are deleted after this many days, once both service dates they feed are processed.
   # Measured 2026-11-18: 16.0 MB per UTC day; with positions every 20 s from Nov 27, ~30 MB projected

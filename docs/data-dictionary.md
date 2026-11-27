@@ -190,6 +190,7 @@ of a schedule change.
 | `collector` | Per feed: `expected` collector fetches in the window (vehicle positions every minute, and in 3 slots (:00, :20, :40) of every minute from 2026-11-27 05:00 UTC, each shifted by the cron run's start delay; trip updates every 5 minutes; from the collector's start), `captured` (stored), `failed` (fetch failed and was logged). Missing = expected − captured − failed. |
 | `decode_failures` | Snapshots that couldn't be decoded. |
 | `scheduled_trips`, `status_counts` | Trip totals, by status. |
+| `did_not_run` | Reviewed days a route didn't run although the schedule lists it (config `did_not_run`): `route`, `trips` removed from the schedule, `reason`, `source`. Empty on most days. The `checks` count adds these trips back. |
 | `unmatched_trip_ids` | Rows in `unmatched_trips`. |
 | `routes_needing_review` | Routes with at least `review_zero_observation_min_judged` judged trips and none observed. |
 | `route_scope` | Which routes counted (from Nov 25, 2026): `route_list` (the Swiftly route list used: `key`, `sha256`, `fetched_utc`, `short_names`; the newest one fetched before the date was final, or null), `not_in_route_list`, `config_not_tracked`, `candidate_shares` (observed ÷ judged trips for each route that could be left out, judged as if counted), `auto_tracked` (route → the date it joined automatically, carried forward), `not_tracked` (the routes left out). |

@@ -143,11 +143,15 @@ def run_checks(
     *,
     jump_points: float,
     jump_min_judged: int,
+    did_not_run_trips: int = 0,
 ) -> dict:
+    """`did_not_run_trips`: trips the run removed from the schedule as reviewed did-not-run days; the
+    independent count still includes them."""
     errors: list[str] = []
     independent = independent_trip_count(zip_bytes, service_date)
-    if trips.height != independent:
-        errors.append(f"scheduled trips {trips.height} != independent count {independent}")
+    if trips.height + did_not_run_trips != independent:
+        removed = f" + {did_not_run_trips} did not run" if did_not_run_trips else ""
+        errors.append(f"scheduled trips {trips.height}{removed} != independent count {independent}")
     dupes = trips.height - trips["trip_id"].n_unique()
     if dupes:
         errors.append(f"{dupes} trip_ids appear more than once (a trip in two statuses)")

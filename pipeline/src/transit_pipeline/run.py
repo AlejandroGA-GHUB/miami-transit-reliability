@@ -10,6 +10,7 @@ import os
 import platform
 import subprocess
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -19,7 +20,7 @@ import polars as pl
 from .accuracy import accuracy_summary
 from .agencies import Agency, FeedSchedule
 from .arrivals import infer_arrivals
-from .config import Thresholds
+from .config import DidNotRun, Thresholds, load_did_not_run
 from .gtfs_time import service_day_origin
 from .match import (
     CapturedMinutes,
@@ -116,10 +117,21 @@ def process_service_date(
     now: datetime,
     *,
     allow_partial: bool = False,
+    did_not_run: Sequence[DidNotRun] | None = None,
 ) -> RunOutput:
     cache = FeedCache(store)
     sel = select_version(list_versions(store, agency.key), cache.get, service_date, agency.timezone)
-    scheduled = scheduled_trips(sel.feed, service_date, agency.timezone)
+    listed = scheduled_trips(sel.feed, service_date, agency.timezone)
+    # Reviewed days a route didn't run although the schedule lists it: its trips leave the schedule, as if the
+    # schedule had the exception. Reports that still name those trips stay matched (see `unmatched` below).
+    scheduled, did_not_run_record = listed, []
+    for e in load_did_not_run() if did_not_run is None else did_not_run:
+        if e.service_date == service_date:
+            on_route = pl.col("route_short_name") == e.route
+            did_not_run_record.append(
+                {"route": e.route, "trips": scheduled.filter(on_route).height, "reason": e.reason, "source": e.source}
+            )
+            scheduled = scheduled.filter(~on_route)
     window = observation_window(scheduled)
     if window is None:
         raise LookupError(f"no trips scheduled on {service_date}")
@@ -174,7 +186,7 @@ def process_service_date(
     route_list = select_route_list(store, agency.key, final_at)
     left_out, scope = route_scope(judged_all, route_list, thresholds, history, service_date)
     trips = leave_out_routes(judged_all, left_out).with_columns(schedule_sha256=pl.lit(sel.sha256))
-    unmatched = unmatched_trip_ids(obs, scheduled)
+    unmatched = unmatched_trip_ids(obs, listed)
 
     origin = service_day_origin(service_date, agency.timezone)
     raw_arrivals, tracks, arrival_stats = infer_arrivals(sel.feed, trips, vp, service_date, thresholds)
@@ -204,6 +216,7 @@ def process_service_date(
         "collector": collector,
         "decode_failures": decode_failures,
         "scheduled_trips": trips.height,
+        "did_not_run": did_not_run_record,
         "status_counts": dict(sorted(trips.group_by("status").len().iter_rows())),
         "unmatched_trip_ids": unmatched.height,
         "routes_needing_review": routes_needing_review(metrics, thresholds.review_zero_observation_min_judged),

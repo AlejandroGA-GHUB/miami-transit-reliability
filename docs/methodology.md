@@ -25,6 +25,11 @@ for each choice, with the measurements behind them, are in the decision log (spe
 - A service day's trips come from the GTFS calendar for that date. GTFS times are seconds from "noon minus
   12 hours" local time, which is midnight except on daylight-saving change days. Trips after midnight
   (e.g. `25:10:00`) belong to the previous service date.
+- **Reviewed "didn't run" days** (`did_not_run` in `pipeline/config.yaml`): when the schedule lists a route on
+  a day it publicly doesn't run (a holiday exception missing from the county's schedule), its trips that day
+  are removed, as if the schedule had the exception. Each entry needs a public source, and the run record
+  lists the removed trips. The first: the Coral Gables Trolley on Thanksgiving 2026, which the county's
+  schedule listed as running (230 trips) while the city runs no trolley that day.
 - A day's real-time data is read from 1 hour before its first scheduled departure to 1 hour after its last
   scheduled arrival (the observation window). Real-time reports count for a service date only when their
   `start_date` is that date (a cancellation without a `start_date` counts too).

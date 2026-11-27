@@ -94,6 +94,7 @@ def run_daily(
             comparison_metrics(store, agency, out.meta["route_day_types"], out.history),
             jump_points=settings.jump_points,
             jump_min_judged=settings.jump_min_judged,
+            did_not_run_trips=sum(e["trips"] for e in out.meta.get("did_not_run", [])),
         )
         out.meta["checks"] = checks
         files = render_outputs(out)

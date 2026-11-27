@@ -177,6 +177,37 @@ def test_golden_day_arrivals_and_on_time() -> None:
     assert m["R1"]["on_time_rate"] == 1 / 3
 
 
+def test_a_reviewed_did_not_run_day_removes_the_route_from_the_schedule() -> None:
+    from transit_pipeline.config import DidNotRun
+
+    base = run(golden_store())
+    skip = [
+        DidNotRun("3", D, "holiday", "https://example.org/r3"),
+        DidNotRun("3", D + timedelta(days=1), "another day", "https://example.org/r3"),
+    ]
+    out = process_service_date(golden_store(), AGENCIES["miami"], D, THRESHOLDS, NOW, did_not_run=skip)
+    assert set(out.trips["trip_id"]) == set(base.trips["trip_id"]) - set(R3_TRIPS)
+    assert out.meta["did_not_run"] == [
+        {"route": "3", "trips": 6, "reason": "holiday", "source": "https://example.org/r3"}
+    ]
+    assert out.meta["unmatched_trip_ids"] == base.meta["unmatched_trip_ids"]  # R3's reports aren't "unknown trips"
+    assert "R3" not in set(out.metrics["route_id"]) and out.headways.height == 0
+    assert base.meta["did_not_run"] == []
+
+
+def test_did_not_run_entries_need_a_source(tmp_path) -> None:
+    import pytest
+
+    from transit_pipeline.config import load_did_not_run
+
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text('did_not_run:\n  - {route: X, date: "2026-11-26", reason: "holiday"}\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="source"):
+        load_did_not_run(cfg)
+    entries = load_did_not_run()  # the real config
+    assert all(e.reason and e.source.startswith("https://") for e in entries)
+
+
 def test_on_time_rates_need_enough_judged_timepoints() -> None:
     from dataclasses import replace
 
