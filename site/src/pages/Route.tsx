@@ -274,18 +274,26 @@ function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) 
   const kind = pick(query, "kind", kinds, "all");
   const counts = Object.fromEntries(kinds.map((k) => [k, route.trip_list.filter((t) => k === "all" || t.kind === k).length]));
   const trips = route.trip_list.filter((t) => kind === "all" || t.kind === kind).reverse(); // newest first
+  const observed = route.trip_detail["30d"]?.totals.observed;
   return (
     <>
       <ControlBar>
         <Segmented
           label="Show"
           value={kind}
-          options={kinds.map((k) => ({ value: k, label: `${k === "all" ? "All" : KIND_LABEL[k]} (${counts[k]})` }))}
+          options={kinds.map((k) => ({ value: k, label: `${k === "all" ? "All listed" : KIND_LABEL[k]} (${counts[k]})` }))}
           onChange={(v) => set({ kind: v })}
         />
       </ControlBar>
       <Panel
         title="Trips behind the numbers"
+        description={
+          <p>
+            Only trips that need a look are listed: unobserved, canceled, or shown canceled before running.
+            {observed !== undefined &&
+              ` The other ${count(observed - counts.canceled_then_ran!)} trips in the last ${route.trip_detail_days} days were seen running normally and aren't listed.`}
+          </p>
+        }
         info={
           <>
             Last {route.trip_detail_days} days. Unobserved trips never appeared in the feed ("seen briefly" ones had a few

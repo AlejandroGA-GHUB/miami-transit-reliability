@@ -167,6 +167,8 @@ describe("route page", () => {
   it("lists the trips behind the numbers", () => {
     const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} query={{ tab: "list" }} />));
     expect(t).toContain("9:30 AM Direction 1 Unobserved"); // route 3 has no direction names: numbered from 1
+    expect(t).toContain("were seen running normally and aren't listed");
+    expect(t).toContain("All listed (");
     expect(t).toContain("T13");
     const none = text(renderToStaticMarkup(<RouteView index={index} route={route("1")} query={{ tab: "list", kind: "unobserved" }} />));
     expect(none).toContain("No trips of this kind in the period.");
