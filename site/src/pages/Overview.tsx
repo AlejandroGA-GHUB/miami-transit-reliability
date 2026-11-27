@@ -5,7 +5,7 @@ import { MetricDescription, MetricResult } from "../components/MetricResult";
 import { MeterList, WINDOW_KEYS, WINDOW_LABEL } from "../components/ui";
 import { buildResult } from "../explore";
 import { count, dateLabel, pct, plural, rangeLabel } from "../format";
-import { aboutText, basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, type MetricId } from "../metrics";
+import { basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, tileInfo, type MetricId } from "../metrics";
 import { href, pick, routeHref, type Query } from "../router";
 import type { AggregateKey, Overview, SiteIndex, TripDetailSummary, UnderReview, WindowKey } from "../types";
 import { CoverageBadge, routeMap, routeTitle } from "./common";
@@ -92,7 +92,7 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; quer
               value={formatMetric(t, summary?.[id as keyof typeof summary] as number | null | undefined)}
               detail={basisOf(t, summary) ?? "No data in this period"}
               disabled={busOnly && t.busOnly ? NO_ON_TIME_SHORT : undefined}
-              info={busOnly && t.busOnly ? NO_ON_TIME_PLAIN : aboutText(t, index.thresholds)}
+              info={busOnly && t.busOnly ? NO_ON_TIME_PLAIN : tileInfo(t, index.thresholds)}
               selected={id === metric}
               onSelect={() => set({ metric: id })}
             />

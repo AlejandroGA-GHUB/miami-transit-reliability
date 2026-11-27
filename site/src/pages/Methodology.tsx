@@ -86,7 +86,9 @@ export function MethodologyView(props: { index: SiteIndex }) {
           skipped (buses reposition at terminals). The feed usually switches a bus to its next trip just before it
           reaches the last stop, so that arrival is taken from the same bus's next reports. On time means from{" "}
           {duration(th.on_time_early_s)} early to {duration(th.on_time_late_s)} late. A rate needs at least{" "}
-          {th.on_time_min_timepoints_for_rate} judged departures; below that only the counts are shown.
+          {th.on_time_min_timepoints_for_rate} stop checks; below that only the counts are shown. A trip is checked at each
+          timed stop it passes, not once, so the number of checks differs from the number of observed trips: higher
+          on most routes, and at most one per trip on routes whose schedule sets times only at the two ends.
         </p>
         <p>
           This window is a common US convention. Miami-Dade's official on-time definition hasn't been confirmed, so these

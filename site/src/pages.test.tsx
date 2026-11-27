@@ -33,7 +33,7 @@ describe("overview", () => {
   it("shows the 7-day bus figures and flags the missing days", () => {
     const t = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} />));
     expect(t).toContain("Trips unobserved 20.0% 2 of 10 trips");
-    expect(t).toContain("On time 69.2% 9 of 13 departures");
+    expect(t).toContain("On time 69.2% 9 of 13 stop checks, from 7 observed trips");
     expect(t).toContain("Partial data");
     expect(t).toContain("2 of 7 days have data");
   });
@@ -82,6 +82,12 @@ describe("explore", () => {
     const t = explore({});
     expect(t).toContain("Trips unobserved, by day");
     expect(t).toContain("Metrobus, 30 days 20.0% 2 of 10 trips");
+  });
+
+  it("explains why on-time checks aren't one per observed trip", () => {
+    const t = explore({ metric: "on_time_rate", scope: "ALL_BUS", by: "day", period: "7d" }, { frequent });
+    expect(t).toContain("Why isn't every observed trip checked?");
+    expect(t).toContain("so this counts stop checks, not trips");
   });
 
   it("ranks headways without low-coverage days, and says so", () => {

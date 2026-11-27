@@ -55,6 +55,10 @@ export const HEADWAY_PLAIN =
 export const NO_ON_TIME_PLAIN =
   "Metrorail and Metromover come every few minutes, so riders don't plan around a timetable, and the real-time feed doesn't tie each train to one scheduled trip. So trains aren't judged on time. They're judged by their headways instead: the time between one train and the next, and how often trains come bunched together or after a long gap.";
 
+/** Why observed trips and on-time checks are different counts. Shown wherever an on-time figure is explained. */
+export const ON_TIME_PLAIN =
+  "Observed only means the bus was seen running the trip. To check it against the schedule, we also need the moment it passed a timed stop: one of the few stops along a route where the county's schedule sets a time. Each trip is checked at every timed stop it passes except the first, where buses wait before leaving. A check is skipped when the bus's location reports around that stop are too far apart to tell when it passed. Most routes have several timed stops, so they get more checks than trips. A few, like the express routes, have times only at their two ends, so they get at most one check per trip.";
+
 /** The short version, for a disabled tile or option. */
 export const NO_ON_TIME_SHORT = "Trains are judged by the time between them instead";
 
@@ -117,7 +121,7 @@ export const METRICS: readonly MetricDef[] = [
     better: "higher",
     busOnly: true,
     about: (t) =>
-      `Departures from timepoint stops between ${minutes(t.on_time_early_s)} early and ${minutes(t.on_time_late_s)} late, estimated from vehicle positions. Buses only.`,
+      `The share of stop checks where the bus left between ${minutes(t.on_time_early_s)} early and ${minutes(t.on_time_late_s)} late (at its last stop, arriving early is on time). A bus is checked at each timed stop it passes, so this counts stop checks, not trips. Buses only.`,
   },
   {
     id: "late_rate",
@@ -127,7 +131,7 @@ export const METRICS: readonly MetricDef[] = [
     kind: "rate",
     better: "lower",
     busOnly: true,
-    about: (t) => `Timepoint departures more than ${minutes(t.on_time_late_s)} after the schedule. Buses only.`,
+    about: (t) => `Stop checks where the bus left more than ${minutes(t.on_time_late_s)} after the schedule. Buses only.`,
   },
   {
     id: "early_rate",
@@ -138,7 +142,7 @@ export const METRICS: readonly MetricDef[] = [
     better: "lower",
     busOnly: true,
     about: (t) =>
-      `Timepoint departures more than ${minutes(t.on_time_early_s)} before the schedule. A bus that leaves early can be missed by riders who arrive on time. Buses only.`,
+      `Stop checks where the bus left more than ${minutes(t.on_time_early_s)} before the schedule. A bus that leaves early can be missed by riders who arrive on time. Buses only.`,
   },
   {
     id: "median_delay_s",
@@ -148,7 +152,7 @@ export const METRICS: readonly MetricDef[] = [
     kind: "seconds",
     better: "lower",
     busOnly: true,
-    about: "The middle delay at timepoints on a day (half the departures were later). One route at a time, by day.",
+    about: "The middle delay at timed stops on a day (half the stop checks were later). One route at a time, by day.",
   },
   {
     id: "bunching_rate",
@@ -204,6 +208,11 @@ export function aboutText(m: MetricDef, t: Thresholds): string {
   return typeof m.about === "string" ? m.about : m.about(t);
 }
 
+/** A tile's ⓘ text: the metric's about, plus why on-time checks aren't one per observed trip. */
+export function tileInfo(m: MetricDef, t: Thresholds): string {
+  return m.group === "punctuality" ? `${aboutText(m, t)} ${ON_TIME_PLAIN}` : aboutText(m, t);
+}
+
 export function formatMetric(m: MetricDef, v: number | null | undefined): string {
   if (m.kind === "rate") return pct(v);
   if (m.kind === "seconds") return duration(v);
@@ -230,11 +239,14 @@ export function valueOf(m: MetricDef, row: Countable | null | undefined): number
 export function basisOf(m: MetricDef, row: Countable | null | undefined): string | null {
   if (!row) return null;
   const trips = (n: number | undefined) => `${count(n)} of ${count(row.judged)} trips`;
+  // On time counts stop checks, not trips: name both, so "57" next to "1,134 trips" doesn't read as missing data.
+  const onTrips = row.observed !== undefined ? `, from ${count(row.observed)} observed trips` : "";
   const tps = (n: number | undefined) => {
     const judged = row.timepoints_judged ?? 0;
-    if (valueOf(m, row) !== null || n === undefined) return `${count(n)} of ${count(judged)} departures`;
+    if (valueOf(m, row) !== null || n === undefined) return `${count(n)} of ${count(judged)} stop checks${onTrips}`;
     // The rate is blank: say why instead of a "0 of 3" that reads like 0%.
-    return judged === 0 ? "No departures could be judged" : `Only ${count(judged)} departure${judged === 1 ? "" : "s"} judged: too few for a rate`;
+    if (judged === 0) return `No stop checks${onTrips}`;
+    return `Only ${count(judged)} stop check${judged === 1 ? "" : "s"}${onTrips}: too few for a rate`;
   };
   switch (m.id) {
     case "unobserved_rate":

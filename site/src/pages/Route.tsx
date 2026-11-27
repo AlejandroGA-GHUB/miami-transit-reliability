@@ -5,7 +5,7 @@ import { MetricDescription, MetricResult } from "../components/MetricResult";
 import { DataTable, WarningBadge, WINDOW_LABEL } from "../components/ui";
 import { buildResult, BY_LABEL, PERIOD_LABEL, PERIODS, periodUnavailable, type By, type Period } from "../explore";
 import { count, dateLabel, datesInWindow, directionLabel, duration, localTime, MODE_LABEL, pct, ROUTE_NOTES } from "../format";
-import { aboutText, basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, type MetricId } from "../metrics";
+import { basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, tileInfo, type MetricId } from "../metrics";
 import { href, pick, type Query } from "../router";
 import type { RouteDetail, SiteIndex, TripKind, WindowKey } from "../types";
 import { CoverageBadge, measuresOnTime } from "./common";
@@ -104,7 +104,7 @@ function SummaryTab(props: TabProps & { onTime: boolean }) {
       label={METRIC[id].label}
       value={formatMetric(METRIC[id], s?.[id as keyof typeof s] as number | null | undefined)}
       detail={basisOf(METRIC[id], s) ?? "No data in this period"}
-      info={disabled ? NO_ON_TIME_PLAIN : aboutText(METRIC[id], index.thresholds)}
+      info={disabled ? NO_ON_TIME_PLAIN : tileInfo(METRIC[id], index.thresholds)}
       disabled={disabled}
       onSelect={() => set({ tab: target, metric: id, period: win })}
     />

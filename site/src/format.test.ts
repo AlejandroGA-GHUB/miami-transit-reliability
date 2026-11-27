@@ -42,8 +42,9 @@ describe("format", () => {
 describe("basis of a rate", () => {
   it("says why a rate is blank instead of a count that reads like 0%", () => {
     const m = METRIC.on_time_rate;
-    expect(basisOf(m, { on_time: 0, timepoints_judged: 3, on_time_rate: null })).toBe("Only 3 departures judged: too few for a rate");
-    expect(basisOf(m, { on_time: 0, timepoints_judged: 0, on_time_rate: null })).toBe("No departures could be judged");
-    expect(basisOf(m, { on_time: 17, timepoints_judged: 20, on_time_rate: 0.85 })).toBe("17 of 20 departures");
+    expect(basisOf(m, { on_time: 0, timepoints_judged: 3, on_time_rate: null })).toBe("Only 3 stop checks: too few for a rate");
+    expect(basisOf(m, { on_time: 0, timepoints_judged: 0, on_time_rate: null })).toBe("No stop checks");
+    expect(basisOf(m, { on_time: 17, timepoints_judged: 20, on_time_rate: 0.85 })).toBe("17 of 20 stop checks");
+    expect(basisOf(m, { on_time: 6, timepoints_judged: 57, observed: 1134, on_time_rate: 0.105 })).toBe("6 of 57 stop checks, from 1,134 observed trips");
   });
 });

@@ -2,7 +2,7 @@
 // data into one of these two forms; this component owns formatting, empty states and the chart/table choice.
 import type { ReactNode } from "react";
 import { dateLabel } from "../format";
-import { aboutText, axisFormat, formatMetric, HEADWAY_PLAIN, type MetricDef } from "../metrics";
+import { aboutText, axisFormat, formatMetric, HEADWAY_PLAIN, ON_TIME_PLAIN, type MetricDef } from "../metrics";
 import type { Thresholds } from "../types";
 import { LineChart } from "./LineChart";
 import { DataTable, MeterList } from "./ui";
@@ -13,6 +13,11 @@ export function MetricDescription(props: { metric: MetricDef; thresholds: Thresh
   return (
     <>
       <p>{aboutText(props.metric, props.thresholds)}</p>
+      {props.metric.group === "punctuality" && (
+        <p className="muted">
+          <strong>Why isn't every observed trip checked?</strong> {ON_TIME_PLAIN}
+        </p>
+      )}
       {props.metric.group === "waits" && (
         <p className="muted">
           <strong>What's a headway?</strong> {HEADWAY_PLAIN}
