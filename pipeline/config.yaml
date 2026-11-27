@@ -98,6 +98,12 @@ arrivals:
   max_speed_mps: 40       # faster implied moves between reports are dropped as jumps (~90 mph)
   stop_radius_m: 25       # arrival = entering this radius around the stop; departure = leaving it
   max_interp_gap_s: 180   # estimates bracketed by reports further apart are kept but not used for metrics
+  # Near the end of a trip the feed usually relabels the vehicle to its next trip before it reaches the last
+  # stop: on 2026-11-25 (1-4 PM ET) only 45 of 622 bus last-stop arrivals were measured from the trip's own
+  # reports, while the same vehicle was seen at that stop within 20 minutes for 454 of the other 577. So a
+  # trip that ends short of its last stop continues with its vehicle's next reports (any label) for up to
+  # this long, while they stay on the trip's shape; the usual cleaning and gap rules apply.
+  continue_into_next_s: 900
 
 on_time:
   # A timepoint is on time from 1 minute early to 5 minutes late: the common US convention. Judged by
@@ -105,6 +111,8 @@ on_time:
   # MDT's own window is not yet verified (spec §5 [VERIFY]); don't compare with MDT's reported OTP until it is.
   early_s: 60
   late_s: 300
+  # Arriving early at the last stop isn't early for riders (everyone gets off): counts as on time.
+  early_ok_at_last_stop: true
   # Buses only. On 2026-11-18, Metrorail and Metromover delays were near-constant within each trip (median
   # spread 59 s) yet up to 32 min across trips: the feed's trip labels don't follow the timetable for those
   # modes, so they are measured by headways.

@@ -2,6 +2,9 @@
 
 For each observed trip: project its vehicle's reports onto the trip's shape, clean the track so it only
 moves forward, then interpolate when the vehicle entered (arrival) and left (departure) each stop's radius.
+The feed usually relabels a vehicle to its next trip shortly before it reaches the last stop, so a track
+that ends short of the last stop continues with the same vehicle's next reports (whatever their label)
+for up to `continue_into_next_s`, until one leaves the trip's shape.
 Each estimate carries the time between its bracketing reports; downstream metrics leave out estimates whose
 gap exceeds `max_interp_gap_s`.
 """
@@ -176,6 +179,41 @@ def _reports(vp: pl.DataFrame, service_date: date, trip_ids: list[str]) -> pl.Da
     )
 
 
+def _by_vehicle(vp: pl.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """Every report of each vehicle, any trip label, in time order: (epoch s, lat, lon)."""
+    v = (
+        vp.filter(pl.col("vehicle_id").is_not_null() & pl.col("lat").is_not_null() & pl.col("ts").is_not_null())
+        .unique(subset=["vehicle_id", "ts"], keep="first", maintain_order=True)
+        .select("vehicle_id", "ts", "lat", "lon")
+        .sort("vehicle_id", "ts")
+    )
+    return {
+        k[0]: (g["ts"].to_numpy().astype(float), g["lat"].to_numpy(), g["lon"].to_numpy())
+        for k, g in v.partition_by("vehicle_id", as_dict=True).items()
+    }
+
+
+def continuation(
+    line: ShapeLine,
+    after_s: float,
+    from_along: float,
+    end_along: float,
+    reports: tuple[np.ndarray, np.ndarray, np.ndarray],
+    th: Thresholds,
+) -> tuple[np.ndarray, np.ndarray]:
+    """The vehicle's reports in the `continue_into_next_s` after `after_s`, projected onto this trip's shape
+    (the pass between `from_along` and `end_along`), up to the first one off the shape: (times, along)."""
+    t, lat, lon = reports
+    sel = (t > after_s) & (t <= after_s + th.continue_into_next_s)
+    if not sel.any():
+        return np.array([]), np.array([])
+    n = int(sel.sum())
+    along = choose_along(line, lat[sel], lon[sel], np.full(n, from_along), np.full(n, end_along), th.off_shape_m)
+    off = np.flatnonzero(np.isnan(along))
+    stop = int(off[0]) if off.size else n
+    return t[sel][:stop], along[:stop]
+
+
 def infer_arrivals(
     feed: GtfsFeed,
     trips: pl.DataFrame,
@@ -202,6 +240,7 @@ def infer_arrivals(
         .partition_by("trip_id", as_dict=True)
     )
     reports = {k[0]: v for k, v in _reports(vp, service_date, trip_ids).partition_by("trip_id", as_dict=True).items()}
+    by_vehicle = _by_vehicle(vp) if th.continue_into_next_s > 0 else {}
 
     rows: list[pl.DataFrame] = []
     tracks: list[TripTrack] = []
@@ -236,6 +275,15 @@ def infer_arrivals(
         along = choose_along(line, rep["lat"].to_numpy(), rep["lon"].to_numpy(), lo, hi, th.off_shape_m)
         ts = rep["ts"].to_numpy().astype(float)
         track = clean_track(ts, along, th.back_jitter_m, th.max_speed_mps)
+        continued = False
+        if len(track.a) and track.a[-1] < dist[-1] - th.stop_radius_m and vehicle in by_vehicle:
+            ct, ca = continuation(line, float(ts.max()), float(track.a[-1]), float(dist[-1]), by_vehicle[vehicle], th)
+            if ct.size:
+                track = clean_track(
+                    np.concatenate([ts, ct]), np.concatenate([along, ca]), th.back_jitter_m, th.max_speed_mps
+                )
+                continued = True
+                stats["trips_continued"] += 1
         stats.update({f"reports_dropped_{k}": v for k, v in track.drops.items()})
         stats["reports_kept"] += len(track.t)
         kept = set(track.t.tolist())
@@ -248,6 +296,8 @@ def infer_arrivals(
 
         arr, arr_gap = crossing_times(track, dist - th.stop_radius_m)  # entering the stop radius
         dep, dep_gap = crossing_times(track, dist + th.stop_radius_m)  # leaving it
+        if continued and not np.isnan(arr[-1]):
+            stats["last_stops_reached_by_continuation"] += 1
         tp = st["timepoint"]
         n = len(seqs)
         rows.append(

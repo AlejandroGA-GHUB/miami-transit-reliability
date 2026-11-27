@@ -82,7 +82,9 @@ export function MethodologyView(props: { index: SiteIndex }) {
         <h2>On time</h2>
         <p>
           Buses only, at timepoints (the stops the schedule holds buses to), judged by departure; the last stop is
-          judged by arrival and the first stop is skipped (buses reposition at terminals). On time means from{" "}
+          judged by arrival (arriving early there counts as on time: everyone is getting off) and the first stop is
+          skipped (buses reposition at terminals). The feed usually switches a bus to its next trip just before it
+          reaches the last stop, so that arrival is taken from the same bus's next reports. On time means from{" "}
           {duration(th.on_time_early_s)} early to {duration(th.on_time_late_s)} late. A rate needs at least{" "}
           {th.on_time_min_timepoints_for_rate} judged departures; below that only the counts are shown.
         </p>

@@ -1,8 +1,12 @@
+from datetime import UTC, datetime, timedelta
+
 import numpy as np
+import polars as pl
 from hypothesis import given
 from hypothesis import strategies as st
 
-from transit_pipeline.performance import average_wait, merge_coupled
+from transit_pipeline.config import Thresholds
+from transit_pipeline.performance import average_wait, classify_arrivals, merge_coupled
 
 
 @given(st.floats(1, 7200), st.integers(1, 50))
@@ -24,3 +28,31 @@ def test_known_wait() -> None:
 def test_coupled_cars_count_once_but_real_trains_do_not_merge() -> None:
     np.testing.assert_array_equal(merge_coupled(np.array([381, 0, 13, 360, 720]), 30), [0, 360, 720])
     assert merge_coupled(np.array([]), 30).size == 0
+
+
+def test_early_counts_as_on_time_only_at_the_last_stop() -> None:
+    """Two minutes early: early when leaving a middle timepoint, on time when arriving at the end."""
+    origin = datetime(2026, 11, 25, 5, tzinfo=UTC)  # service-day origin (local noon minus 12 h)
+    sched = 10 * 3600
+    at = origin + timedelta(seconds=sched - 120)
+    arrivals = pl.DataFrame(
+        {
+            "trip_id": ["T", "T"],
+            "timepoint": [True, True],
+            "is_first": [False, False],
+            "is_last": [False, True],
+            "scheduled_arrival_s": [sched, sched],
+            "scheduled_departure_s": [sched, sched],
+            "arrival_utc": [at, at],
+            "arrival_gap_s": [60.0, 60.0],
+            "departure_utc": [at, at],
+            "departure_gap_s": [60.0, 60.0],
+        }
+    )
+    trips = pl.DataFrame(
+        {"trip_id": ["T"], "route_id": ["R"], "route_short_name": ["1"], "route_type": ["3"], "direction_id": ["0"]}
+    )
+    got = classify_arrivals(arrivals, trips, origin, Thresholds())["otp_class"].to_list()
+    assert got == ["early", "on_time"]
+    strict = classify_arrivals(arrivals, trips, origin, Thresholds(on_time_early_ok_at_last_stop=False))
+    assert strict["otp_class"].to_list() == ["early", "early"]

@@ -4,7 +4,8 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from transit_pipeline.arrivals import Track, choose_along, clean_track, crossing_times
+from transit_pipeline.arrivals import Track, choose_along, clean_track, continuation, crossing_times
+from transit_pipeline.config import Thresholds
 from transit_pipeline.geometry import ShapeLine, stop_distances
 
 LAT = 25.70
@@ -116,3 +117,21 @@ def test_interpolation_never_leaves_its_bracketing_reports(dts, das, targets) ->
             continue
         k = int(np.searchsorted(a, x, side="left"))
         assert t[k - 1] <= e <= t[k] and g == t[k] - t[k - 1]
+
+
+def test_a_relabeled_vehicle_still_reaches_the_last_stop() -> None:
+    """The trip's own reports stop 400 m short of the end (the feed moved the vehicle to its next trip); its
+    next reports carry it to the end, stop at the first one off the shape, and ignore the 15-minute limit's far side."""
+    line, th = east_line(2000), Thresholds()
+    own_t, own_a = np.array([0.0, 60.0, 120.0]), np.array([1000.0, 1300.0, 1600.0])
+    # Next reports: 1800 m, 2000 m (the end), then 400 m north of the route (deadheading), then back on it.
+    north = LAT + 400 / 111_195
+    t = np.array([100.0, 180.0, 240.0, 300.0, 360.0, 2000.0])
+    lat = np.array([LAT, LAT, LAT, north, LAT, LAT])
+    lon = np.array([lon_at(x) for x in (1500.0, 1800.0, 2000.0, 2000.0, 1990.0, 1999.0)])
+    ct, ca = continuation(line, after_s=120.0, from_along=1600.0, end_along=2000.0, reports=(t, lat, lon), th=th)
+    assert ct.tolist() == [180.0, 240.0]  # after the trip's last report, before the off-shape one
+    np.testing.assert_allclose(ca, [1800.0, 2000.0], atol=1.0)
+    track = clean_track(np.concatenate([own_t, ct]), np.concatenate([own_a, ca]), th.back_jitter_m, th.max_speed_mps)
+    est, gap = crossing_times(track, np.array([2000.0 - th.stop_radius_m]))
+    assert 230 < est[0] < 240 and gap[0] == 60.0

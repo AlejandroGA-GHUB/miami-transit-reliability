@@ -16,8 +16,8 @@ export const ROUTE_NOTES: Record<string, string> = {
     "The Coral Gables Trolley is run by the City of Coral Gables, not Miami-Dade County. It's the only city-run " +
     "route the real-time feed carries, and as a bus route it counts in the Metrobus figures (about 4% of weekday " +
     "bus trips). Days it doesn't run but the county's schedule lists it anyway, such as Thanksgiving, are left out. " +
-    "On time can't be measured for it: the schedule sets times only at the two ends of each trip, first stops " +
-    "aren't judged, and the feed rarely shows the trolley reaching its last stop.",
+    "Its schedule sets times only at the two ends of each trip, and first stops aren't judged, so its on-time " +
+    "figure comes only from arrivals at the last stop.",
 };
 
 /** 0.0669 -> "6.7%"; null -> "–". */

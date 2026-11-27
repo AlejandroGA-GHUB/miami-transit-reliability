@@ -95,6 +95,13 @@ The feed reports positions, not stop times, so stop times are estimated for each
    report after the crossing.
 5. **Gap.** Each estimate keeps the time between those two reports. Estimates with a gap over
    `max_interp_gap_s` are published but not used in on-time or headway metrics.
+6. **Past the relabel.** Near the end of a trip the feed usually moves the vehicle to its next trip before
+   it reaches the last stop, so the trip's own reports stop short. A track that ends before the last stop
+   continues with the same vehicle's next reports, whatever trip they're labeled with, for up to
+   `continue_into_next_s` (15 minutes) and only while they stay on the trip's shape. The usual cleaning
+   and gap rules apply. On Nov 25 this took measured last-stop arrivals at bus timepoints from 354 to
+   3,883 (of 5,179). Checked against the vehicle's own "stopped at" report at that stop, which 2,117 of
+   the recovered arrivals had: median difference 15 s, 89% within 60 s (same GPS, see section 7).
 
 ## 5. On time
 
@@ -102,7 +109,8 @@ The feed reports positions, not stop times, so stop times are estimated for each
   the timetable trip for trip, so those modes are measured by unobserved trips and headways instead.
 - **Timepoints only**: the stops the schedule holds buses to.
 - **Judged by departure.** A bus that leaves early is the one riders miss, and a bus that arrives early
-  and waits is on time. The last stop is judged by arrival.
+  and waits is on time. The last stop is judged by arrival, and arriving early there counts as on time
+  (`on_time_early_ok_at_last_stop`): everyone is getting off, so early is never a problem for riders.
 - **First stop not judged.** Buses reposition around terminals before leaving, and minute-level GPS can't
   tell that from a departure.
 - **Classes.** Delay = estimated event − scheduled event. Early: more than `on_time_early_s` early. Late:
@@ -194,6 +202,9 @@ Each night, every unpublished final date is processed and checked before anythin
 - Stop times are estimated from reports about a minute apart. Accuracy is measured against the same GPS
   (section 7).
 - On-time uses a common US window, not a confirmed county definition (section 5).
+- Some schedules have timepoints only at the two ends of each trip (routes 136, 302, 338, 400, 601, 602 and
+  the Coral Gables Trolley). The first stop isn't judged, so those routes are judged only by arrival at
+  their last stop.
 - Collector outages reduce coverage. Affected trips are "no data", and affected headways are left out.
 
 ## Credit

@@ -29,9 +29,11 @@ class Thresholds:
     max_speed_mps: float = 40.0
     stop_radius_m: float = 25.0
     max_interp_gap_s: float = 180.0
+    continue_into_next_s: float = 900.0
     # On-time window at timepoints (spec §5)
     on_time_early_s: int = 60
     on_time_late_s: int = 300
+    on_time_early_ok_at_last_stop: bool = True
     on_time_route_types: frozenset[str] = frozenset({"3"})
     on_time_min_timepoints_for_rate: int = 20
     # Headways (spec §5)
@@ -70,8 +72,10 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         max_speed_mps=float(arr.get("max_speed_mps", d.max_speed_mps)),
         stop_radius_m=float(arr.get("stop_radius_m", d.stop_radius_m)),
         max_interp_gap_s=float(arr.get("max_interp_gap_s", d.max_interp_gap_s)),
+        continue_into_next_s=float(arr.get("continue_into_next_s", d.continue_into_next_s)),
         on_time_early_s=int(otp.get("early_s", d.on_time_early_s)),
         on_time_late_s=int(otp.get("late_s", d.on_time_late_s)),
+        on_time_early_ok_at_last_stop=bool(otp.get("early_ok_at_last_stop", d.on_time_early_ok_at_last_stop)),
         on_time_route_types=frozenset(str(x) for x in otp.get("route_types", sorted(d.on_time_route_types))),
         on_time_min_timepoints_for_rate=int(otp.get("min_timepoints_for_rate", d.on_time_min_timepoints_for_rate)),
         frequent_max_headway_s=int(hw.get("frequent_max_headway_s", d.frequent_max_headway_s)),

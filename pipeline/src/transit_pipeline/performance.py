@@ -68,7 +68,7 @@ def classify_arrivals(arrivals: pl.DataFrame, trips: pl.DataFrame, origin: datet
         .with_columns(
             otp_class=pl.when(~judged)
             .then(None)
-            .when(delay < -th.on_time_early_s)
+            .when((delay < -th.on_time_early_s) & ~(last & th.on_time_early_ok_at_last_stop))
             .then(pl.lit("early"))
             .when(delay > th.on_time_late_s)
             .then(pl.lit("late"))
