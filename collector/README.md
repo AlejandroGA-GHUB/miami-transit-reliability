@@ -6,7 +6,7 @@ A Cloudflare Worker that stores Swiftly GTFS-RT snapshots in R2 unchanged. It do
 
 | Cron | Job | R2 operations per run |
 |---|---|---|
-| `* * * * *` | Vehicle positions at :00, :20 and :40 (once a minute before 2026-11-27 05:00 UTC; the run waits for the later slots); trip updates when minute % 5 == 0 | 1 GET (control state) + 3–4 PUTs |
+| `* * * * *` | Vehicle positions in slots :00, :20 and :40 (once a minute before 2026-11-27 05:00 UTC; the run waits for the later slots, and when it starts late, all three shift by the delay to stay 20 s apart; keys name the slot, `fetchedAt` the real time); trip updates when minute % 5 == 0 | 1 GET (control state) + 3–4 PUTs |
 | `7 * * * *` | Budget check: sum every object's size, write `control/{agency}/state.json` | 1 LIST per 1,000 objects + 2 PUTs |
 | `15 9 * * *` | Static GTFS: conditional download, stored only if ETag/Last-Modified changed. Then Swiftly's route list (`/info/{agency}/routes`, one request), stored daily | 1 GET + 0–2 PUTs, + 1 PUT |
 | `0 13 * * *` | Start the nightly chain (compaction, then processing and publishing) at 8 AM EST, once yesterday's service day is final; result in `control/{agency}/dispatch.json` | 1 PUT |

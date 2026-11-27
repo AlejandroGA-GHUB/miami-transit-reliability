@@ -187,7 +187,7 @@ of a schedule change.
 | `schedule` | The schedule version used: object `key`, `sha256`, and `selection` (why it was chosen). |
 | `observation_window_utc` | The span of real-time data read: first scheduled departure − 1 h to last scheduled arrival + 1 h. |
 | `input_snapshots` | Snapshots read per feed and UTC day, within the window. |
-| `collector` | Per feed: `expected` collector fetches in the window (vehicle positions every minute, and at :00, :20 and :40 of every minute from 2026-11-27 05:00 UTC; trip updates every 5 minutes; from the collector's start), `captured` (stored), `failed` (fetch failed and was logged). Missing = expected − captured − failed. |
+| `collector` | Per feed: `expected` collector fetches in the window (vehicle positions every minute, and in 3 slots (:00, :20, :40) of every minute from 2026-11-27 05:00 UTC, each shifted by the cron run's start delay; trip updates every 5 minutes; from the collector's start), `captured` (stored), `failed` (fetch failed and was logged). Missing = expected − captured − failed. |
 | `decode_failures` | Snapshots that couldn't be decoded. |
 | `scheduled_trips`, `status_counts` | Trip totals, by status. |
 | `unmatched_trip_ids` | Rows in `unmatched_trips`. |

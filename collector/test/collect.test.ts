@@ -174,7 +174,7 @@ describe("runMinute", () => {
     };
     const result = await runMinute(env, VP_20S_FROM, fn, () => t, sleep);
     expect(calls).toHaveLength(4); // 3 positions + trip updates (a 5-minute boundary)
-    expect(waits.sort((a, b) => a - b)).toEqual([19_000, 39_000]);
+    expect(waits.sort((a, b) => a - b)).toEqual([20_000, 40_000]); // spaced from the actual start
     expect(result.feeds.every((f) => f.ok)).toBe(true);
     expect([...bucket.objects.keys()].filter((k) => k.startsWith("raw/")).sort()).toEqual([
       "raw/miami/trip-updates/2026-11-27/050000.pb",
@@ -185,15 +185,33 @@ describe("runMinute", () => {
     expect(bucket.ops).toEqual({ get: 1, put: 4, list: 0 });
   });
 
-  it("fetches a slot at once when the run starts after it", async () => {
-    const { env } = makeEnv();
+  it("when the run starts late, shifts every slot by the delay so fetches stay 20 s apart", async () => {
+    const { env, bucket } = makeEnv();
     const { fn, calls } = ok();
+    const minute = VP_20S_FROM + 60_000;
+    const start = minute + 28_000; // measured: cron runs start ~28 s after the minute
     const waits: number[] = [];
-    await runMinute(env, VP_20S_FROM + 60_000, fn, () => VP_20S_FROM + 60_000 + 25_000, async (ms) => {
+    await runMinute(env, minute, fn, () => start, async (ms) => {
       waits.push(ms);
     });
     expect(calls).toHaveLength(3);
-    expect(waits).toEqual([15_000]); // only :40 is still ahead
+    // Fetches at :28 (no wait), :48 and :08 of the next minute. Unshifted, :00 and :20 would both run at :28.
+    expect(waits.sort((a, b) => a - b)).toEqual([20_000, 40_000]);
+    expect([...bucket.objects.keys()].filter((k) => k.startsWith("raw/")).sort()).toEqual([
+      "raw/miami/vehicle-positions/2026-11-27/050100.pb",
+      "raw/miami/vehicle-positions/2026-11-27/050120.pb",
+      "raw/miami/vehicle-positions/2026-11-27/050140.pb",
+    ]); // keys still name the slots
+  });
+
+  it("does not shift slots when the run starts on time", async () => {
+    const { env } = makeEnv();
+    const { fn } = ok();
+    const waits: number[] = [];
+    await runMinute(env, VP_20S_FROM + 60_000, fn, () => VP_20S_FROM + 60_000, async (ms) => {
+      waits.push(ms);
+    });
+    expect(waits.sort((a, b) => a - b)).toEqual([20_000, 40_000]);
   });
 
   it("fetches both feeds in parallel on a 5-minute boundary", async () => {

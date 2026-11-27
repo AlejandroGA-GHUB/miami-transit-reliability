@@ -139,6 +139,11 @@ const realSleep: Sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms
  * Waiting costs no CPU time; a scheduled run may last 15 minutes and make 50 subrequests (Cloudflare's
  * limits, read 2026-11-25), and a minute uses at most 13 (1 read, 4 slots x 2 attempts, 4 writes).
  * Each slot waits independently, so a slow fetch doesn't delay the next one.
+ *
+ * Cron runs start late: about 28 s after the minute, measured 2026-11-27 (8 s in the first days). Fetching
+ * at the clock slots would then fetch :00 and :20 together, and both would get the same feed. So the
+ * slots shift by the delay and keep their spacing (:28, :48, :08 of the next minute). Keys still name the
+ * slot; `fetchedAt` records when the fetch started.
  */
 export async function runMinute(
   env: Env,
@@ -156,12 +161,17 @@ export async function runMinute(
     if (skip) paused.push(f.name);
     return !skip;
   });
-  const slots = toFetch.flatMap((f) => fetchSeconds(f, scheduledMs).map((s) => ({ f, at: scheduledMs + s * 1000 })));
+  const started = now();
+  const slots = toFetch.flatMap((f) => {
+    const seconds = fetchSeconds(f, scheduledMs);
+    const shift = Math.max(0, started - (scheduledMs + (seconds[0] ?? 0) * 1000));
+    return seconds.map((s) => ({ f, slot: scheduledMs + s * 1000, at: scheduledMs + s * 1000 + shift }));
+  });
   const feeds = await Promise.all(
-    slots.map(async ({ f, at }) => {
+    slots.map(async ({ f, slot, at }) => {
       const wait = at - now();
       if (wait > 0) await sleep(wait);
-      return collectFeed(env, f, at, fetchFn, now);
+      return collectFeed(env, f, slot, fetchFn, now);
     }),
   );
   return { scheduledAt: new Date(scheduledMs).toISOString(), paused, feeds, ...(state.note && { note: state.note }) };
