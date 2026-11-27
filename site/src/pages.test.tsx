@@ -84,6 +84,27 @@ describe("explore", () => {
     expect(t).toContain("Metrobus, 30 days 20.0% 2 of 10 trips");
   });
 
+  it("links ranked routes to their pages and sorts by rate, count or total either way", () => {
+    // The golden routes have fewer judged trips than the real cut-off, so lower it to rank them.
+    const ov = { ...overview, rank_min_judged: 1 };
+    const order = (q: Record<string, string>) => {
+      const html = renderToStaticMarkup(
+        <ExploreView index={index} overview={ov} query={{ metric: "unobserved_rate", scope: "ALL_BUS", by: "ranking", period: "7d", ...q }} setQuery={noop} />,
+      );
+      const link = new RegExp('<a href="#/routes/([^"?]+)\\?tab=trips&amp;metric=unobserved_rate&amp;period=7d">', "g");
+      return [...html.matchAll(link)].map((x) => x[1]);
+    };
+    // Unobserved: route 2 1 of 1 (100%), route 3 1 of 6 (16.7%), route 1 0 of 3 (0%).
+    expect(order({})).toEqual(["2", "3", "1"]); // worst first by default
+    expect(order({ dir: "asc" })).toEqual(["1", "3", "2"]);
+    expect(order({ sort: "total" })).toEqual(["3", "1", "2"]); // most trips first
+    expect(order({ sort: "count", dir: "asc" })).toEqual(["1", "2", "3"]); // fewest unobserved, ties by route
+    const t = text(renderToStaticMarkup(<ExploreView index={index} overview={ov} query={{ metric: "unobserved_rate", scope: "ALL_BUS", by: "ranking" }} setQuery={noop} />));
+    expect(t).toContain("Sort by");
+    expect(t).toContain("Unobserved trips");
+    expect(t).toContain("Highest first");
+  });
+
   it("explains why on-time checks aren't one per observed trip", () => {
     const t = explore({ metric: "on_time_rate", scope: "ALL_BUS", by: "day", period: "7d" }, { frequent });
     expect(t).toContain("Why isn't every observed trip checked?");

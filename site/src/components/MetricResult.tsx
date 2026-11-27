@@ -43,6 +43,8 @@ export interface BarRow {
   text: string;
   value: number | null;
   basis?: string | null;
+  /** Where the name links to (a route's page). */
+  href?: string;
 }
 
 export interface BarGroup {
@@ -106,7 +108,7 @@ export function MetricResult(props: { metric: MetricDef; data: ResultData; view:
             {groups.length > 1 && <h3 className="multiple-title">{g.label}</h3>}
             <MeterList
               label={`${props.label}${groups.length > 1 ? `, ${g.label}` : ""}`}
-              rows={g.rows.map((r) => ({ id: r.id, name: r.name, value: r.value, figure: fmt(r.value), sub: r.basis ?? undefined }))}
+              rows={g.rows.map((r) => ({ id: r.id, name: linked(r), value: r.value, figure: fmt(r.value), sub: r.basis ?? undefined }))}
             />
           </div>
         ))}
@@ -120,7 +122,7 @@ export function MetricResult(props: { metric: MetricDef; data: ResultData; view:
     for (const r of g.rows) {
       if (!names.has(r.id)) {
         ids.push(r.id);
-        names.set(r.id, r.name);
+        names.set(r.id, linked(r));
       }
     }
   }
@@ -148,6 +150,10 @@ export function MetricResult(props: { metric: MetricDef; data: ResultData; view:
       ]}
     />
   );
+}
+
+function linked(r: BarRow): ReactNode {
+  return r.href ? <a href={r.href}>{r.name}</a> : r.name;
 }
 
 function metricColumn(m: MetricDef): string {

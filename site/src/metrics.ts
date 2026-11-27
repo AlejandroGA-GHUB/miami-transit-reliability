@@ -235,6 +235,56 @@ export function valueOf(m: MetricDef, row: Countable | null | undefined): number
   return typeof v === "number" ? v : null;
 }
 
+/** The count and total behind a rate ("312 of 4,880"), for sorting rankings by either. */
+export function countsOf(m: MetricDef, row: Countable | null | undefined): { n: number; of: number } | null {
+  if (!row) return null;
+  const pair = (n: number | undefined, of: number | undefined) => (n === undefined || of === undefined ? null : { n, of });
+  switch (m.id) {
+    case "unobserved_rate":
+      return pair(row.unobserved, row.judged);
+    case "canceled_rate":
+      return pair(row.canceled, row.judged);
+    case "observed_rate":
+      return pair(row.observed, row.judged);
+    case "on_time_rate":
+      return pair(row.on_time, row.timepoints_judged);
+    case "late_rate":
+      return pair(row.late, row.timepoints_judged);
+    case "early_rate":
+      return pair(row.early, row.timepoints_judged);
+    case "bunching_rate":
+      return pair(row.bunched, row.headways);
+    case "gap_rate":
+      return pair(row.gaps, row.headways);
+    default:
+      return null;
+  }
+}
+
+/** What the count and the total are called, for the "Sort by" options. */
+export function countNames(m: MetricDef): { n: string; of: string } | null {
+  switch (m.id) {
+    case "unobserved_rate":
+      return { n: "Unobserved trips", of: "Trips" };
+    case "canceled_rate":
+      return { n: "Canceled trips", of: "Trips" };
+    case "observed_rate":
+      return { n: "Observed trips", of: "Trips" };
+    case "on_time_rate":
+      return { n: "On-time stop checks", of: "Stop checks" };
+    case "late_rate":
+      return { n: "Late stop checks", of: "Stop checks" };
+    case "early_rate":
+      return { n: "Early stop checks", of: "Stop checks" };
+    case "bunching_rate":
+      return { n: "Bunched gaps", of: "Gaps measured" };
+    case "gap_rate":
+      return { n: "Long gaps", of: "Gaps measured" };
+    default:
+      return null;
+  }
+}
+
 /** "312 of 4,880 trips" style detail behind a rate, when the row has the counts. */
 export function basisOf(m: MetricDef, row: Countable | null | undefined): string | null {
   if (!row) return null;

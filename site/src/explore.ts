@@ -1,7 +1,8 @@
 // What Explore can show for each choice of metric, scope, breakdown and period, and the figures themselves.
 // Pure functions over the loaded site files, so every combination is testable without rendering.
 import { addDays, compareRouteKeys, directionLabel, MODE_LABEL } from "./format";
-import { basisOf, METRIC, type MetricDef, type MetricId, valueOf } from "./metrics";
+import { basisOf, countsOf, METRIC, type MetricDef, type MetricId, valueOf } from "./metrics";
+import { routeHref } from "./router";
 import type { BarGroup, DailySeries, ResultData } from "./components/MetricResult";
 import type { AggregateKey, Frequent, Mode, Overview, RouteDetail, SiteIndex, WindowKey } from "./types";
 
@@ -12,6 +13,10 @@ export type Period = WindowKey | "all";
 export const SCOPES: ScopeKey[] = ["ALL", "ALL_BUS", "ALL_RAIL", "ALL_MOVER", "modes", "routes"];
 export const BYS: By[] = ["day", "time_of_day", "direction", "ranking"];
 export const PERIODS: Period[] = ["1d", "7d", "30d", "all"];
+/** Rankings sort by the rate, the count behind it, or the total it's out of. */
+export type RankSort = "rate" | "count" | "total";
+export type SortDir = "desc" | "asc";
+export const RANK_SORTS: RankSort[] = ["rate", "count", "total"];
 export const MAX_ROUTES = 3;
 
 export const SCOPE_LABEL: Record<ScopeKey, string> = {
@@ -51,6 +56,21 @@ export interface ExploreState {
   routes: string[];
   period: Period;
   by: By;
+  /** Rankings only. Default: by the rate, worst first. */
+  sort?: RankSort;
+  dir?: SortDir;
+}
+
+/** The ranking's order: the reader's choice, else worst first. */
+export function rankDir(s: ExploreState, m: MetricDef): SortDir {
+  return s.dir ?? (m.better === "lower" ? "desc" : "asc");
+}
+
+/** Which route page tab shows a metric. */
+function routeTab(m: MetricDef): string {
+  if (m.group === "punctuality") return "ontime";
+  if (m.group === "waits") return "headways";
+  return "trips";
 }
 
 export interface ExploreData {
@@ -228,10 +248,20 @@ export function buildResult(s: ExploreState, d: ExploreData): ResultData {
     return { kind: "bars", groups, rowHeader: s.by === "time_of_day" ? "Scheduled start" : "Direction" };
   }
 
-  // Ranking of the routes in the scope, worst first.
+  // Ranking of the routes in the scope: worst first unless the reader sorts otherwise. Names link to the route.
   const mode = MODE_KEYS.find((x) => x.key === s.scope)?.mode;
   const inScope = (key: string) => mode === undefined || routeMode(d.index, key) === mode;
-  const sign = m.better === "lower" ? -1 : 1;
+  const dirSign = rankDir(s, m) === "desc" ? -1 : 1;
+  type Ranked = { id: string; key: string; value: number | null; n: number | null; of: number | null };
+  const sortKey = (r: Ranked) => (s.sort === "count" ? r.n : s.sort === "total" ? r.of : r.value) ?? 0;
+  const order = (a: Ranked, b: Ranked) => dirSign * (sortKey(a) - sortKey(b)) || compareRouteKeys(a.id, b.id);
+  const period = w;
+  const link = (key: string) => routeHref(key, { tab: routeTab(m), metric: m.id, period: m.source === "headways" ? "7d" : period });
+  const longName = (key: string) => d.index.routes.find((r) => r.key === key)?.long_name;
+  const named = (key: string, suffix = "") => {
+    const ln = longName(key);
+    return `${key}${ln ? ` · ${ln}` : ""}${suffix}`;
+  };
   if (m.source === "headways") {
     const rows = (d.frequent?.route_directions ?? [])
       .filter((r) => inScope(r.key) && r.window_7d.headways > 0)
@@ -239,18 +269,23 @@ export function buildResult(s: ExploreState, d: ExploreData): ResultData {
         const v = r.window_7d[m.id as "bunching_rate" | "gap_rate"] ?? null;
         const id = `${r.key}/${r.direction_id ?? ""}`;
         const text = `${r.key} · ${directionLabel(r.direction_id, directionNames(d.index, r.key))}`;
-        return { id, name: text, text, value: v, basis: basisOf(m, r.window_7d) };
+        const c = countsOf(m, r.window_7d);
+        return { id, key: r.key, name: text, text, value: v, basis: basisOf(m, r.window_7d), href: link(r.key), n: c?.n ?? null, of: c?.of ?? null };
       })
       .filter((r) => r.value !== null)
-      .sort((a, b) => sign * ((a.value ?? 0) - (b.value ?? 0)) || compareRouteKeys(a.id, b.id));
+      .sort(order);
     return { kind: "bars", groups: [{ id: "rank", label: "Routes", rows }], rowHeader: "Route and direction" };
   }
   const minJudged = d.overview.rank_min_judged;
   const rows = d.overview.windows[w].routes
     .filter((r) => inScope(r.key) && r.judged >= minJudged)
-    .map((r) => ({ id: r.key, name: r.key, text: r.key, value: valueOf(m, r), basis: basisOf(m, r) }))
+    .map((r) => {
+      const c = countsOf(m, r);
+      const text = named(r.key);
+      return { id: r.key, key: r.key, name: text, text, value: valueOf(m, r), basis: basisOf(m, r), href: link(r.key), n: c?.n ?? null, of: c?.of ?? null };
+    })
     .filter((r) => r.value !== null)
-    .sort((a, b) => sign * ((a.value ?? 0) - (b.value ?? 0)) || compareRouteKeys(a.id, b.id));
+    .sort(order);
   return { kind: "bars", groups: [{ id: "rank", label: "Routes", rows }], rowHeader: "Route" };
 }
 

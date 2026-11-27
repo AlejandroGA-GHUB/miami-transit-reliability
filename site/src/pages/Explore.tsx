@@ -15,16 +15,31 @@ import {
   PERIOD_LABEL,
   PERIODS,
   periodUnavailable,
+  RANK_SORTS,
+  rankDir,
   SCOPE_LABEL,
   SCOPES,
   SLOT_COLOR,
   type By,
   type ExploreState,
   type Period,
+  type RankSort,
   type ScopeKey,
+  type SortDir,
 } from "../explore";
 import { compareRouteKeys, MODE_LABEL } from "../format";
-import { formatMetric, GROUP_LABEL, NO_ON_TIME_PLAIN, METRIC, METRIC_IDS, METRICS, type MetricGroup, type MetricId } from "../metrics";
+import {
+  countNames,
+  formatMetric,
+  GROUP_LABEL,
+  NO_ON_TIME_PLAIN,
+  METRIC,
+  METRIC_IDS,
+  METRICS,
+  type MetricDef,
+  type MetricGroup,
+  type MetricId,
+} from "../metrics";
 import { pick, routeHref, type Query } from "../router";
 import type { Frequent, Mode, Overview, RouteDetail, SiteIndex } from "../types";
 
@@ -36,6 +51,8 @@ export function readExploreState(q: Query, index: SiteIndex): ExploreState {
       routes: [q.r1 ?? "", q.r2 ?? "", q.r3 ?? ""].map((k) => (index.routes.some((r) => r.key === k && r.tracked) ? k : "")),
       period: pick(q, "period", PERIODS, "30d"),
       by: pick(q, "by", BYS, "day"),
+      sort: pick<RankSort>(q, "sort", RANK_SORTS, "rate"),
+      dir: q.dir === "asc" || q.dir === "desc" ? q.dir : undefined,
     },
     index,
   );
@@ -50,7 +67,23 @@ export function exploreQuery(s: ExploreState): Query {
     r3: s.routes[2] ?? "",
     period: s.period,
     by: s.by,
+    sort: s.sort && s.sort !== "rate" ? s.sort : "",
+    dir: s.dir ?? "",
   };
+}
+
+/** "Sort by" choices for a ranking: the rate, then the count and total behind it when the metric has them. */
+function sortOptions(m: MetricDef): Option<RankSort>[] {
+  const names = countNames(m);
+  return [
+    { value: "rate", label: `${m.label} (%)` },
+    ...(names
+      ? [
+          { value: "count" as const, label: names.n },
+          { value: "total" as const, label: names.of },
+        ]
+      : []),
+  ];
 }
 
 export function ExploreView(props: {
@@ -124,6 +157,21 @@ export function ExploreView(props: {
         <ViewSwitch value={view} onChange={(v) => props.setQuery({ ...exploreQuery(s), view: v })} />
       </ControlBar>
 
+      {s.by === "ranking" && !blocked && (
+        <ControlBar>
+          <Select label="Sort by" value={s.sort ?? "rate"} options={sortOptions(m)} onChange={(sort) => set({ sort })} />
+          <Segmented
+            label="Order"
+            value={rankDir(s, m)}
+            options={[
+              { value: "desc" as SortDir, label: "Highest first" },
+              { value: "asc" as SortDir, label: "Lowest first" },
+            ]}
+            onChange={(dir) => set({ dir })}
+          />
+        </ControlBar>
+      )}
+
       {s.scope === "routes" && <RoutePicker index={index} routes={s.routes} onChange={(routes) => set({ routes })} />}
 
       <section className="card panel">
@@ -165,6 +213,7 @@ function Footnote(props: { metric: MetricId; by: By; overview: Overview }) {
   if (m.source === "trip_detail" || props.by === "time_of_day" || props.by === "direction") {
     notes.push(`Time of day, direction and cancellation details cover the last ${props.overview.trip_detail_days} days at most.`);
   }
+  if (props.by === "ranking") notes.push("Select a route to open its page.");
   if (props.by === "ranking" && m.source !== "headways") {
     notes.push(`Routes with fewer than ${props.overview.rank_min_judged} judged trips in the period aren't ranked.`);
   }
