@@ -25,13 +25,15 @@ import json
 import math
 import re
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import polars as pl
 
+from .config import load_direction_names
+from .directions import direction_names
 from .metrics import MODES, SYSTEM
 from .publish import processed_key, published_dates
 from .run import run_record_path
@@ -77,18 +79,23 @@ class Processed:
     headways: pl.DataFrame  # every date, with "key"
     trips: pl.DataFrame  # the last TRIP_DETAIL_DAYS dates only
     route_names: dict[str, str]  # route_short_name -> route_long_name, from the latest date's schedule
+    # route_short_name -> {direction_id: rider-facing name}: from the schedule, then config.yaml's reviewed names
+    direction_names: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 def _parquet(store: Store, key: str) -> pl.DataFrame:
     return pl.read_parquet(io.BytesIO(store.get(key).body))
 
 
-def _route_names(store: Store, schedule_key: str | None) -> dict[str, str]:
+def _schedule_names(store: Store, schedule_key: str | None) -> tuple[dict[str, str], dict[str, dict[str, str]]]:
+    """Route long names and direction names from the schedule; reviewed direction names from config win."""
+    reviewed = load_direction_names()
     if not schedule_key or not store.exists(schedule_key):
-        return {}
+        return {}, reviewed
     with zipfile.ZipFile(io.BytesIO(store.get(schedule_key).body)) as z:
         rows = csv.DictReader(io.TextIOWrapper(z.open("routes.txt"), encoding="utf-8-sig"))
-        return {r["route_short_name"].strip(): r.get("route_long_name", "").strip() for r in rows}
+        names = {r["route_short_name"].strip(): r.get("route_long_name", "").strip() for r in rows}
+        return names, {**direction_names(z), **reviewed}
 
 
 def load_processed(store: Store, agency: str, trip_days: int = TRIP_DETAIL_DAYS) -> Processed:
@@ -127,13 +134,15 @@ def load_processed(store: Store, agency: str, trip_days: int = TRIP_DETAIL_DAYS)
             .join(otp, on="trip_id", how="left")
             .with_columns(key, *(pl.col(c).fill_null(0).cast(pl.Int64) for c in OTP_COUNTS))
         )  # fmt: skip
+    route_names, dir_names = _schedule_names(store, runs[dates[-1]].get("schedule", {}).get("key"))
     return Processed(
         dates=dates,
         runs=runs,
         metrics=pl.concat(metrics, how="diagonal_relaxed"),
         headways=pl.concat(headways, how="diagonal_relaxed"),
         trips=pl.concat(trips, how="diagonal_relaxed"),
-        route_names=_route_names(store, runs[dates[-1]].get("schedule", {}).get("key")),
+        route_names=route_names,
+        direction_names=dir_names,
     )
 
 
@@ -355,6 +364,7 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
                 "mode": mode,
                 "tracked": r["tracked"],
                 "file": f,
+                "directions": p.direction_names.get(k, {}),
             }
         )
         rm = routes_m.filter(pl.col("key") == k)

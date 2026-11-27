@@ -1,11 +1,11 @@
 // The light page: one mode at a time, four headline figures, and one trend chart that follows the selected
 // figure. Everything else lives in Explore, Routes and the route pages.
 import { ControlBar, Info, Panel, Segmented, Tile, ViewSwitch, type Option, type View } from "../components/controls";
-import { MetricResult } from "../components/MetricResult";
+import { MetricDescription, MetricResult } from "../components/MetricResult";
 import { MeterList, WINDOW_KEYS, WINDOW_LABEL } from "../components/ui";
 import { buildResult } from "../explore";
 import { count, dateLabel, pct, plural, rangeLabel } from "../format";
-import { aboutText, basisOf, formatMetric, METRIC, type MetricId } from "../metrics";
+import { aboutText, basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, type MetricId } from "../metrics";
 import { href, pick, routeHref, type Query } from "../router";
 import type { AggregateKey, Overview, SiteIndex, TripDetailSummary, UnderReview, WindowKey } from "../types";
 import { CoverageBadge, routeMap, routeTitle } from "./common";
@@ -91,8 +91,8 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; quer
               label={t.label}
               value={formatMetric(t, summary?.[id as keyof typeof summary] as number | null | undefined)}
               detail={basisOf(t, summary) ?? "No data in this period"}
-              disabled={busOnly && t.busOnly ? "Measured by headways for this mode" : undefined}
-              info={aboutText(t, index.thresholds)}
+              disabled={busOnly && t.busOnly ? NO_ON_TIME_SHORT : undefined}
+              info={busOnly && t.busOnly ? NO_ON_TIME_PLAIN : aboutText(t, index.thresholds)}
               selected={id === metric}
               onSelect={() => set({ metric: id })}
             />
@@ -102,7 +102,7 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; quer
 
       <Panel
         title={`${m.label}, ${modeName}, daily`}
-        info={aboutText(m, index.thresholds)}
+        description={<MetricDescription metric={m} thresholds={index.thresholds} />}
         actions={<ViewSwitch value={view} onChange={(v) => set({ view: v })} />}
       >
         <MetricResult metric={m} data={trend} view={view} label={`${m.label}, ${modeName}, by day`} />

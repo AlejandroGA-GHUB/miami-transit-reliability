@@ -90,8 +90,10 @@ export function localTime(iso: string, serviceDate: string): string {
   return day !== serviceDate ? `${label} (next day)` : label;
 }
 
-export function directionLabel(d: string | null): string {
-  return d === null ? "Unknown direction" : `Direction ${d}`;
+/** What riders call a direction: the route's own name for it, else "Direction 1" / "Direction 2". */
+export function directionLabel(d: string | null, names?: Record<string, string>): string {
+  if (d === null) return "Unknown direction";
+  return names?.[d] ?? `Direction ${Number(d) + 1}`;
 }
 
 /** Route keys sort naturally: 3, 9, 11, 77, 100, 2600, CGABLE, MMI. */

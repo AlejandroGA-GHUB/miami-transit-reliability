@@ -1,7 +1,7 @@
 // Full control: any metric, for any scope, broken down any supported way, as a chart or a table. The state is
 // in the URL, so every view can be linked.
-import { ControlBar, Info, Segmented, Select, ViewSwitch, type Option, type View } from "../components/controls";
-import { MetricResult } from "../components/MetricResult";
+import { ControlBar, Segmented, Select, ViewSwitch, type Option, type View } from "../components/controls";
+import { MetricDescription, MetricResult } from "../components/MetricResult";
 import { useJson } from "../data";
 import {
   buildResult,
@@ -24,7 +24,7 @@ import {
   type ScopeKey,
 } from "../explore";
 import { compareRouteKeys, MODE_LABEL } from "../format";
-import { aboutText, formatMetric, GROUP_LABEL, METRIC, METRIC_IDS, METRICS, type MetricGroup, type MetricId } from "../metrics";
+import { formatMetric, GROUP_LABEL, NO_ON_TIME_PLAIN, METRIC, METRIC_IDS, METRICS, type MetricGroup, type MetricId } from "../metrics";
 import { pick, routeHref, type Query } from "../router";
 import type { Frequent, Mode, Overview, RouteDetail, SiteIndex } from "../types";
 
@@ -128,10 +128,10 @@ export function ExploreView(props: {
 
       <section className="card panel">
         <div className="panel-head">
-          <h2>
-            {title}
-            <Info>{aboutText(m, index.thresholds)}</Info>
-          </h2>
+          <h2>{title}</h2>
+        </div>
+        <div className="panel-about">
+          <MetricDescription metric={m} thresholds={index.thresholds} />
         </div>
         {lines.length > 0 && (
           <ul className="headlines">
@@ -169,7 +169,7 @@ function Footnote(props: { metric: MetricId; by: By; overview: Overview }) {
     notes.push(`Routes with fewer than ${props.overview.rank_min_judged} judged trips in the period aren't ranked.`);
   }
   if (props.by === "ranking" && m.source === "headways") notes.push("Frequent routes only, over the last 7 days.");
-  if (m.busOnly) notes.push("On-time figures are for buses; rail and Metromover are measured by headways.");
+  if (m.busOnly) notes.push(`On-time figures are for buses only. ${NO_ON_TIME_PLAIN}`);
   return notes.length ? <p className="muted small footnote">{notes.join(" ")}</p> : null;
 }
 

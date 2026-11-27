@@ -47,6 +47,27 @@ export interface MetricDef {
   about: string | ((t: Thresholds) => string);
 }
 
+/** What a headway is, in words for anyone. Shown wherever a headway figure is. */
+export const HEADWAY_PLAIN =
+  "A headway is the time between one bus or train and the next at the same stop. When service comes every few minutes, riders just show up instead of checking a timetable, so what matters is that vehicles come evenly spaced.";
+
+/** Why Metrorail and Metromover have no on-time figure. */
+export const NO_ON_TIME_PLAIN =
+  "Metrorail and Metromover come every few minutes, so riders don't plan around a timetable, and the real-time feed doesn't tie each train to one scheduled trip. So trains aren't judged on time. They're judged by their headways instead: the time between one train and the next, and how often trains come bunched together or after a long gap.";
+
+/** The short version, for a disabled tile or option. */
+export const NO_ON_TIME_SHORT = "Trains are judged by the time between them instead";
+
+const EXAMPLE_MIN = 12; // a typical frequent route, for worked examples
+
+function fraction(r: number): string {
+  return ({ 0.25: "a quarter", 0.5: "half", 0.2: "a fifth" } as Record<number, string>)[r] ?? `${pct(r, 0)}`;
+}
+
+function times(r: number): string {
+  return ({ 2: "twice", 3: "three times" } as Record<number, string>)[r] ?? `${r} times`;
+}
+
 export const METRICS: readonly MetricDef[] = [
   {
     id: "unobserved_rate",
@@ -137,7 +158,7 @@ export const METRICS: readonly MetricDef[] = [
     kind: "rate",
     better: "lower",
     about: (t) =>
-      `On frequent routes, gaps between consecutive vehicles shorter than ${t.bunch_ratio} times the scheduled headway: vehicles arriving in pairs.`,
+      `Buses or trains arriving almost together: the second one came less than ${fraction(t.bunch_ratio)} of the scheduled time behind the first (on a route scheduled every ${EXAMPLE_MIN} minutes, under ${EXAMPLE_MIN * t.bunch_ratio} minutes apart). The wait for the one after is usually long. Frequent routes only.`,
   },
   {
     id: "gap_rate",
@@ -146,7 +167,8 @@ export const METRICS: readonly MetricDef[] = [
     source: "headways",
     kind: "rate",
     better: "lower",
-    about: (t) => `On frequent routes, gaps between consecutive vehicles longer than ${t.gap_ratio} times the scheduled headway.`,
+    about: (t) =>
+      `Waits between one bus or train and the next more than ${times(t.gap_ratio)} as long as scheduled (on a route scheduled every ${EXAMPLE_MIN} minutes, over ${EXAMPLE_MIN * t.gap_ratio} minutes). Frequent routes only.`,
   },
   {
     id: "excess_wait_s",
@@ -156,7 +178,7 @@ export const METRICS: readonly MetricDef[] = [
     kind: "seconds",
     better: "lower",
     about:
-      "On frequent routes, how much longer a rider arriving at random waits than the schedule promises, from the observed gaps between vehicles.",
+      "How much longer the average rider waits than the schedule promises. Someone who shows up at a random time waits longer when vehicles bunch up and leave gaps, even if every trip runs. Frequent routes only.",
   },
   {
     id: "judged_share",

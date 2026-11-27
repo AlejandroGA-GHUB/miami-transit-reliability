@@ -45,7 +45,8 @@ describe("overview", () => {
 
   it("disables on-time for rail with the reason, and the chart follows the selected tile", () => {
     const rail = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} query={{ mode: "ALL_RAIL" }} />));
-    expect(rail).toContain("On time n/a Measured by headways for this mode");
+    expect(rail).toContain("On time n/a Trains are judged by the time between them instead");
+    expect(rail).toContain("riders don't plan around a timetable"); // the ⓘ says why, in plain words
     const late = text(renderToStaticMarkup(<OverviewView index={index} overview={overview} query={{ metric: "canceled_rate" }} />));
     expect(late).toContain("Trips canceled, Metrobus, daily");
   });
@@ -81,6 +82,12 @@ describe("explore", () => {
     const t = explore({});
     expect(t).toContain("Trips unobserved, by day");
     expect(t).toContain("Metrobus, 30 days 20.0% 2 of 10 trips");
+  });
+
+  it("explains bunching in plain words, in plain sight", () => {
+    const t = explore({ metric: "bunching_rate", scope: "routes", r1: "3" });
+    expect(t).toContain("Buses or trains arriving almost together");
+    expect(t).toContain("What's a headway?");
   });
 
   it("greys out what doesn't apply, with the reason", () => {
@@ -159,7 +166,7 @@ describe("route page", () => {
 
   it("lists the trips behind the numbers", () => {
     const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} query={{ tab: "list" }} />));
-    expect(t).toContain("9:30 AM Direction 0 Unobserved");
+    expect(t).toContain("9:30 AM Direction 1 Unobserved"); // route 3 has no direction names: numbered from 1
     expect(t).toContain("T13");
     const none = text(renderToStaticMarkup(<RouteView index={index} route={route("1")} query={{ tab: "list", kind: "unobserved" }} />));
     expect(none).toContain("No trips of this kind in the period.");
@@ -173,10 +180,18 @@ describe("route page", () => {
     expect(t).toContain("8 h 10 min before");
   });
 
-  it("headways show bunching per day and direction", () => {
+  it("headways show bunching per day and direction, and say what a headway is", () => {
     const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} query={{ tab: "headways", view: "table" }} />));
     expect(t).toContain("Bunched");
     expect(t).toContain("Low coverage");
+    expect(t).toContain("What's a headway? A headway is the time between one bus or train and the next");
+    expect(t).toContain("on a route scheduled every 12 minutes, under 3 minutes apart");
+  });
+
+  it("names directions the way riders do when the schedule allows", () => {
+    const named = { ...index, routes: index.routes.map((r) => (r.key === "3" ? { ...r, directions: { "0": "To Downtown Miami" } } : r)) };
+    const t = text(renderToStaticMarkup(<RouteView index={named} route={route("3")} query={{ tab: "list" }} />));
+    expect(t).toContain("9:30 AM To Downtown Miami Unobserved");
   });
 
   it("a route with a note shows it on its page, and others don't", () => {

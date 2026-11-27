@@ -64,6 +64,10 @@ function selectedRoutes(s: ExploreState): string[] {
   return s.routes.filter(Boolean);
 }
 
+function directionNames(index: SiteIndex, key: string | undefined): Record<string, string> | undefined {
+  return key === undefined ? undefined : index.routes.find((r) => r.key === key)?.directions;
+}
+
 function routeMode(index: SiteIndex, key: string): Mode | undefined {
   return index.routes.find((r) => r.key === key)?.mode;
 }
@@ -173,7 +177,7 @@ export function buildResult(s: ExploreState, d: ExploreData): ResultData {
         const byDate = new Map((route?.headways ?? []).filter((h) => h.direction_id === dir).map((h) => [h.service_date, h]));
         return {
           id: dir ?? "none",
-          label: directionLabel(dir),
+          label: directionLabel(dir, directionNames(d.index, items[0]?.route)),
           color: SLOT_COLOR[i % SLOT_COLOR.length]!,
           values: dates.map((date) => valueOf(m, byDate.get(date))),
           basis: dates.map((date) => basisOf(m, byDate.get(date))),
@@ -209,8 +213,8 @@ export function buildResult(s: ExploreState, d: ExploreData): ResultData {
           ? (detail?.time_of_day ?? []).map((b) => ({ id: b.band, name: b.label, text: b.label, value: valueOf(m, b), basis: basisOf(m, b) }))
           : (detail?.directions ?? []).map((x) => ({
               id: x.direction_id ?? "none",
-              name: directionLabel(x.direction_id),
-              text: directionLabel(x.direction_id),
+              name: directionLabel(x.direction_id, directionNames(d.index, it.route)),
+              text: directionLabel(x.direction_id, directionNames(d.index, it.route)),
               value: valueOf(m, x),
               basis: basisOf(m, x),
             }));
@@ -229,7 +233,7 @@ export function buildResult(s: ExploreState, d: ExploreData): ResultData {
       .map((r) => {
         const v = r.window_7d[m.id as "bunching_rate" | "gap_rate"] ?? null;
         const id = `${r.key}/${r.direction_id ?? ""}`;
-        const text = `${r.key} · ${directionLabel(r.direction_id)}`;
+        const text = `${r.key} · ${directionLabel(r.direction_id, directionNames(d.index, r.key))}`;
         return { id, name: text, text, value: v, basis: basisOf(m, r.window_7d) };
       })
       .filter((r) => r.value !== null)

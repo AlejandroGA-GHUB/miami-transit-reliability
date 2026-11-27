@@ -143,6 +143,13 @@ did_not_run:
     reason: "Christmas Day: the trolley doesn't run."
     source: "https://www.coralgables.com/department/parking-department/trolley"
 
+# Reviewed names for route directions the schedule can't name well (directions.py names the rest from
+# headsigns, last stops or compass direction; the site shows "Direction 1/2" where nothing works).
+direction_names:
+  "2600":   # Metrorail: the Green and Orange lines share one route, with branches and late-night single tracking
+    "0": "Southbound, to Dadeland South"
+    "1": "Northbound, to Palmetto or the Airport"
+
 retention:
   # Compacted raw archives are deleted after this many days, once both service dates they feed are processed.
   # Measured 2026-11-18: 16.0 MB per UTC day; with positions every 20 s from Nov 27, ~30 MB projected

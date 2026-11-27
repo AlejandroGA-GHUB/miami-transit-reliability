@@ -2,10 +2,25 @@
 // data into one of these two forms; this component owns formatting, empty states and the chart/table choice.
 import type { ReactNode } from "react";
 import { dateLabel } from "../format";
-import { axisFormat, formatMetric, type MetricDef } from "../metrics";
+import { aboutText, axisFormat, formatMetric, HEADWAY_PLAIN, type MetricDef } from "../metrics";
+import type { Thresholds } from "../types";
 import { LineChart } from "./LineChart";
 import { DataTable, MeterList } from "./ui";
 import type { View } from "./controls";
+
+/** What the figure means, in plain sight; headway figures also say what a headway is. */
+export function MetricDescription(props: { metric: MetricDef; thresholds: Thresholds }) {
+  return (
+    <>
+      <p>{aboutText(props.metric, props.thresholds)}</p>
+      {props.metric.group === "waits" && (
+        <p className="muted">
+          <strong>What's a headway?</strong> {HEADWAY_PLAIN}
+        </p>
+      )}
+    </>
+  );
+}
 
 export interface DailySeries {
   id: string;

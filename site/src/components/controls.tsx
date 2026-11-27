@@ -165,7 +165,14 @@ export function Tile(props: {
 }
 
 /** A titled card holding one view. */
-export function Panel(props: { title: ReactNode; info?: ReactNode; actions?: ReactNode; children: ReactNode }) {
+export function Panel(props: {
+  title: ReactNode;
+  info?: ReactNode;
+  /** Shown in plain sight under the title: what the figure means. */
+  description?: ReactNode;
+  actions?: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <section className="card panel">
       <div className="panel-head">
@@ -175,6 +182,7 @@ export function Panel(props: { title: ReactNode; info?: ReactNode; actions?: Rea
         </h2>
         {props.actions}
       </div>
+      {props.description && <div className="panel-about">{props.description}</div>}
       {props.children}
     </section>
   );

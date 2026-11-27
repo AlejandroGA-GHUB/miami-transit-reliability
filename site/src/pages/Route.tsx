@@ -1,11 +1,11 @@
 // One route, in tabs: a summary, then one view per question (did trips run, were they on time, how even were
 // the gaps), and the list of trips behind the numbers.
 import { ControlBar, Panel, Segmented, Tabs, Tile, ViewSwitch, type Option, type Tab, type View } from "../components/controls";
-import { MetricResult } from "../components/MetricResult";
+import { MetricDescription, MetricResult } from "../components/MetricResult";
 import { DataTable, WarningBadge, WINDOW_LABEL } from "../components/ui";
 import { buildResult, BY_LABEL, PERIOD_LABEL, PERIODS, periodUnavailable, type By, type Period } from "../explore";
 import { count, dateLabel, datesInWindow, directionLabel, duration, localTime, MODE_LABEL, pct, ROUTE_NOTES } from "../format";
-import { aboutText, basisOf, formatMetric, METRIC, type MetricId } from "../metrics";
+import { aboutText, basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, type MetricId } from "../metrics";
 import { href, pick, type Query } from "../router";
 import type { RouteDetail, SiteIndex, TripKind, WindowKey } from "../types";
 import { CoverageBadge, measuresOnTime } from "./common";
@@ -34,7 +34,7 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?:
   const tabs: Tab<TabId>[] = [
     { id: "summary", label: "Summary" },
     { id: "trips", label: "Trips" },
-    { id: "ontime", label: "On time", disabled: onTime ? undefined : "Buses only: this mode is measured by headways" },
+    { id: "ontime", label: "On time", disabled: onTime ? undefined : "Buses only: trains are judged by the time between them" },
     { id: "headways", label: "Headways", disabled: hasHeadways ? undefined : "Frequent routes only" },
     { id: "list", label: "Trip list" },
   ];
@@ -76,7 +76,7 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?:
         {tab === "trips" && <MetricTab index={index} route={route} query={query} set={set} metrics={TRIP_METRICS} />}
         {tab === "ontime" && <MetricTab index={index} route={route} query={query} set={set} metrics={OTP_METRICS} />}
         {tab === "headways" && <HeadwaysTab index={index} route={route} query={query} set={set} />}
-        {tab === "list" && <TripListTab route={route} query={query} set={set} />}
+        {tab === "list" && <TripListTab route={route} query={query} set={set} names={index.routes.find((r) => r.key === route.key)?.directions} />}
       </div>
     </>
   );
@@ -104,7 +104,7 @@ function SummaryTab(props: TabProps & { onTime: boolean }) {
       label={METRIC[id].label}
       value={formatMetric(METRIC[id], s?.[id as keyof typeof s] as number | null | undefined)}
       detail={basisOf(METRIC[id], s) ?? "No data in this period"}
-      info={aboutText(METRIC[id], index.thresholds)}
+      info={disabled ? NO_ON_TIME_PLAIN : aboutText(METRIC[id], index.thresholds)}
       disabled={disabled}
       onSelect={() => set({ tab: target, metric: id, period: win })}
     />
@@ -128,7 +128,7 @@ function SummaryTab(props: TabProps & { onTime: boolean }) {
       <div className="tiles">
         {tile("unobserved_rate", "trips")}
         {tile("canceled_rate", "trips")}
-        {tile("on_time_rate", "ontime", props.onTime ? undefined : "Measured by headways for this mode")}
+        {tile("on_time_rate", "ontime", props.onTime ? undefined : NO_ON_TIME_SHORT)}
         {tile("judged_share", "trips")}
       </div>
       <p className="muted small">Select a figure to see it by day, time of day or direction.</p>
@@ -194,7 +194,7 @@ function MetricTab(props: TabProps & { metrics: MetricId[] }) {
         />
         <ViewSwitch value={view} onChange={(v) => set({ metric, by, period, view: v })} />
       </ControlBar>
-      <Panel title={title} info={aboutText(m, index.thresholds)}>
+      <Panel title={title} description={<MetricDescription metric={m} thresholds={index.thresholds} />}>
         <MetricResult metric={m} data={data} view={view} label={`Route ${route.key}: ${title}`} />
         {by !== "day" && (
           <p className="muted small footnote">Time of day and direction cover the last {route.trip_detail_days} days at most.</p>
@@ -215,6 +215,7 @@ function HeadwaysTab(props: TabProps) {
     { index, overview: undefined as never, routeFiles: { [route.key]: route } },
   );
   const rows = [...route.headways].reverse();
+  const names = index.routes.find((r) => r.key === route.key)?.directions;
   return (
     <>
       <ControlBar>
@@ -234,7 +235,7 @@ function HeadwaysTab(props: TabProps) {
       </ControlBar>
       <Panel
         title={view === "chart" ? `${m.label}, by day and direction` : "Every headway figure, by day and direction"}
-        info={aboutText(m, index.thresholds)}
+        description={<MetricDescription metric={m} thresholds={index.thresholds} />}
       >
         {view === "chart" ? (
           <MetricResult metric={m} data={data} view="chart" label={`Route ${route.key}: ${m.label} by day`} />
@@ -245,7 +246,7 @@ function HeadwaysTab(props: TabProps) {
             rowKey={(h) => `${h.service_date}-${h.direction_id}`}
             columns={[
               { label: "Date", render: (h) => dateLabel(h.service_date) },
-              { label: "Direction", render: (h) => directionLabel(h.direction_id) },
+              { label: "Direction", render: (h) => directionLabel(h.direction_id, names) },
               { label: "Scheduled", num: true, render: (h) => duration(h.scheduled_headway_median_s) },
               { label: "Observed median", num: true, render: (h) => duration(h.observed_headway_median_s) },
               { label: "Gaps measured", num: true, render: (h) => count(h.headways) },
@@ -267,7 +268,7 @@ function HeadwaysTab(props: TabProps) {
   );
 }
 
-function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) => void }) {
+function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) => void; names?: Record<string, string> }) {
   const { route, query, set } = props;
   const kinds: ("all" | TripKind)[] = ["all", "unobserved", "canceled", "canceled_then_ran"];
   const kind = pick(query, "kind", kinds, "all");
@@ -300,7 +301,7 @@ function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) 
           columns={[
             { label: "Date", render: (t) => dateLabel(t.service_date) },
             { label: "Scheduled start", render: (t) => localTime(t.start_local, t.service_date) },
-            { label: "Direction", render: (t) => directionLabel(t.direction_id) },
+            { label: "Direction", render: (t) => directionLabel(t.direction_id, props.names) },
             { label: "What happened", render: (t) => KIND_LABEL[t.kind] + (t.seen_briefly ? ", seen briefly" : "") },
             { label: "Cancellation shown", render: (t) => noticeLabel(t.notice_s) },
             { label: "Trip ID", render: (t) => <code>{t.trip_id}</code> },

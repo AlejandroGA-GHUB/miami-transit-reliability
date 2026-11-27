@@ -4,6 +4,7 @@ import { DataTable, WarningBadge, WINDOW_KEYS, WINDOW_LABEL, type Column, type S
 import { compareRouteKeys, count, MODE_LABEL, pct, plural, rangeLabel } from "../format";
 import { pick, routeHref, type Query } from "../router";
 import type { Frequent, Mode, Overview, Summary, SiteIndex, WindowKey } from "../types";
+import { NO_ON_TIME_PLAIN } from "../metrics";
 import { measuresOnTime, routeMap } from "./common";
 
 type ModeFilter = "all" | Mode;
@@ -195,8 +196,8 @@ export function RoutesView(props: {
           empty="No route matches."
         />
         <p className="muted small">
-          On time applies to buses only; Metrorail and Metromover are measured by headways. "–" means too few trips or
-          timepoints to compute a rate.
+          On time is measured for buses only, so Metrorail and Metromover show n/a. {NO_ON_TIME_PLAIN} Their headway figures
+          are on each route's page. "–" means too few trips or timepoints to compute a rate.
           {onlyFrequent &&
             ` Frequent routes are scheduled every ${index.thresholds.frequent_max_headway_s / 60} minutes or better; bunching and gaps cover the last 7 days.`}
         </p>

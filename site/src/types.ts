@@ -40,6 +40,8 @@ export interface RouteRef {
   mode: Mode;
   tracked: boolean;
   file: string;
+  /** direction_id -> what riders call it ("To Downtown Miami", "Northbound"); missing when the schedule can't say. */
+  directions?: Record<string, string>;
 }
 
 export interface Thresholds {

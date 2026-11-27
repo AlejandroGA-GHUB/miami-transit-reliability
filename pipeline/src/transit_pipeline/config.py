@@ -121,6 +121,15 @@ def load_did_not_run(path: Path | None = None) -> tuple[DidNotRun, ...]:
     return tuple(entries)
 
 
+def load_direction_names(path: Path | None = None) -> dict[str, dict[str, str]]:
+    """Reviewed direction names from config.yaml: route_short_name -> {direction_id: name}."""
+    path = path or DEFAULT_PATH
+    raw = (yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}) or {}
+    return {
+        str(r): {str(d): str(n) for d, n in names.items()} for r, names in (raw.get("direction_names") or {}).items()
+    }
+
+
 @dataclass(frozen=True)
 class DailySettings:
     """The `daily` section: which service dates the nightly job processes and the checks it runs (spec §12.2)."""
