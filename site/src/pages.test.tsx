@@ -200,6 +200,7 @@ describe("route page", () => {
     const r = route("3");
     const t = text(renderToStaticMarkup(<RouteView index={index} route={{ ...r, key: "CGABLE" }} />));
     expect(t).toContain("City of Coral Gables");
+    expect(t).toContain("On time can't be measured for it");
     expect(text(renderToStaticMarkup(<RouteView index={index} route={r} />))).not.toContain("City of Coral Gables");
   });
 

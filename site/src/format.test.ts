@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { basisOf, METRIC } from "./metrics";
 import { addDays, compareRouteKeys, count, datesInWindow, dateLabel, delay, duration, localTime, pct } from "./format";
 
 describe("format", () => {
@@ -35,5 +36,14 @@ describe("format", () => {
     expect(["MMI", "100", "9", "77", "2600", "CGABLE", "11"].sort(compareRouteKeys)).toEqual([
       "9", "11", "77", "100", "2600", "CGABLE", "MMI",
     ]);
+  });
+});
+
+describe("basis of a rate", () => {
+  it("says why a rate is blank instead of a count that reads like 0%", () => {
+    const m = METRIC.on_time_rate;
+    expect(basisOf(m, { on_time: 0, timepoints_judged: 3, on_time_rate: null })).toBe("Only 3 departures judged: too few for a rate");
+    expect(basisOf(m, { on_time: 0, timepoints_judged: 0, on_time_rate: null })).toBe("No departures could be judged");
+    expect(basisOf(m, { on_time: 17, timepoints_judged: 20, on_time_rate: 0.85 })).toBe("17 of 20 departures");
   });
 });

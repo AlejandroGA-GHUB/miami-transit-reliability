@@ -230,7 +230,12 @@ export function valueOf(m: MetricDef, row: Countable | null | undefined): number
 export function basisOf(m: MetricDef, row: Countable | null | undefined): string | null {
   if (!row) return null;
   const trips = (n: number | undefined) => `${count(n)} of ${count(row.judged)} trips`;
-  const tps = (n: number | undefined) => `${count(n)} of ${count(row.timepoints_judged)} departures`;
+  const tps = (n: number | undefined) => {
+    const judged = row.timepoints_judged ?? 0;
+    if (valueOf(m, row) !== null || n === undefined) return `${count(n)} of ${count(judged)} departures`;
+    // The rate is blank: say why instead of a "0 of 3" that reads like 0%.
+    return judged === 0 ? "No departures could be judged" : `Only ${count(judged)} departure${judged === 1 ? "" : "s"} judged: too few for a rate`;
+  };
   switch (m.id) {
     case "unobserved_rate":
       return row.judged !== undefined ? trips(row.unobserved) : null;
