@@ -191,6 +191,8 @@ export interface Frequent {
     daily: Omit<HeadwayDay, "direction_id">[];
     window_7d: {
       days: number;
+      /** Days counted: low-coverage days are left out (their gaps measure the feed, not the spacing). */
+      days_used: number;
       headways: number;
       bunched: number;
       gaps: number;

@@ -83,6 +83,9 @@ def test_trip_detail_agrees_with_the_daily_metrics(site) -> None:
 def test_frequent_and_feed_health(site) -> None:
     (fd,) = site["frequent.json"]["route_directions"]
     assert (fd["key"], fd["window_7d"]["headways"], fd["window_7d"]["bunching_rate"]) == ("3", 4, 0.25)
+    # Nov 18 is low coverage (too few of R3's trips observed): kept in "daily", left out of the window.
+    w = fd["window_7d"]
+    assert (w["days"], w["days_used"], w["low_coverage_days"]) == (2, 1, 1)
     h = {x["service_date"]: x for x in site["feed-health.json"]["daily"]}
     vp = h[str(D)]["collector"]["vehicle-positions"]
     assert vp["expected"] == 632 and vp["failed"] == 0  # from the real collection start, Nov 17 20:39 UTC

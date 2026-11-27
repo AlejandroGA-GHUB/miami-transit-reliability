@@ -421,7 +421,10 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
     ):
         g = g.sort("service_date")
         last7 = g.filter(pl.col("service_date") >= end - timedelta(days=6))
-        n, bunched, gaps = int(last7["headways"].sum()), int(last7["bunched"].sum()), int(last7["gaps"].sum())
+        # Days with too few of the route's vehicles in the feed measure the feed, not the spacing (the gaps
+        # between the cars that do report look long): they stay in "daily", flagged, but out of the window.
+        usable = last7.filter(~pl.col("low_coverage"))
+        n, bunched, gaps = int(usable["headways"].sum()), int(usable["bunched"].sum()), int(usable["gaps"].sum())
         frequent.append(
             {
                 "key": k,
@@ -430,6 +433,7 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
                 "daily": _records(g.select("service_date", *HEADWAY_COLS)),
                 "window_7d": {
                     "days": last7.height,
+                    "days_used": usable.height,
                     "headways": n,
                     "bunched": bunched,
                     "gaps": gaps,

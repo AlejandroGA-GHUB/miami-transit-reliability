@@ -260,8 +260,8 @@ function HeadwaysTab(props: TabProps) {
         <p className="muted small footnote">
           Headways are measured on frequent stretches of service (scheduled every{" "}
           {index.thresholds.frequent_max_headway_s / 60} minutes or better). Days marked low coverage had fewer than{" "}
-          {pct(index.thresholds.headway_min_observed_share, 0)} of trips observed, so their gaps partly reflect missing
-          data.
+          {pct(index.thresholds.headway_min_observed_share, 0)} of trips observed: the gaps between the vehicles that did
+          report look longer than they were, so those days aren't drawn on the chart or counted in rankings.
         </p>
       </Panel>
     </>

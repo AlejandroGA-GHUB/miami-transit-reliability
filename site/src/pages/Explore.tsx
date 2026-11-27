@@ -168,7 +168,14 @@ function Footnote(props: { metric: MetricId; by: By; overview: Overview }) {
   if (props.by === "ranking" && m.source !== "headways") {
     notes.push(`Routes with fewer than ${props.overview.rank_min_judged} judged trips in the period aren't ranked.`);
   }
-  if (props.by === "ranking" && m.source === "headways") notes.push("Frequent routes only, over the last 7 days.");
+  if (props.by === "ranking" && m.source === "headways") {
+    notes.push(
+      "Frequent routes only, over the last 7 days. Days when too few of a route's vehicles were in the feed are left out: the gaps between the ones that do report would look longer than they were. A route with no other days isn't ranked.",
+    );
+  }
+  if (props.by === "day" && m.source === "headways") {
+    notes.push("Days when too few of the route's vehicles were in the feed aren't drawn (marked low coverage in the table).");
+  }
   if (m.busOnly) notes.push(`On-time figures are for buses only. ${NO_ON_TIME_PLAIN}`);
   return notes.length ? <p className="muted small footnote">{notes.join(" ")}</p> : null;
 }

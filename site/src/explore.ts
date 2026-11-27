@@ -175,12 +175,17 @@ export function buildResult(s: ExploreState, d: ExploreData): ResultData {
       const directions = [...new Set((route?.headways ?? []).map((h) => h.direction_id))].sort();
       const series: DailySeries[] = directions.map((dir, i) => {
         const byDate = new Map((route?.headways ?? []).filter((h) => h.direction_id === dir).map((h) => [h.service_date, h]));
+        // A low-coverage day's gaps measure the cars missing from the feed, not the spacing: no point drawn.
+        const usable = (date: string) => {
+          const h = byDate.get(date);
+          return h && !h.low_coverage ? h : undefined;
+        };
         return {
           id: dir ?? "none",
           label: directionLabel(dir, directionNames(d.index, items[0]?.route)),
           color: SLOT_COLOR[i % SLOT_COLOR.length]!,
-          values: dates.map((date) => valueOf(m, byDate.get(date))),
-          basis: dates.map((date) => basisOf(m, byDate.get(date))),
+          values: dates.map((date) => valueOf(m, usable(date))),
+          basis: dates.map((date) => (byDate.get(date)?.low_coverage ? "Low coverage: not counted" : basisOf(m, byDate.get(date)))),
         };
       });
       return { kind: "daily", dates, series };

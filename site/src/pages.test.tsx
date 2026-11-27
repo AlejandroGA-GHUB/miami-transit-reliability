@@ -84,6 +84,11 @@ describe("explore", () => {
     expect(t).toContain("Metrobus, 30 days 20.0% 2 of 10 trips");
   });
 
+  it("ranks headways without low-coverage days, and says so", () => {
+    const t = explore({ metric: "gap_rate", scope: "ALL_BUS", by: "ranking", period: "7d" }, { frequent });
+    expect(t).toContain("Days when too few of a route's vehicles were in the feed are left out");
+  });
+
   it("explains bunching in plain words, in plain sight", () => {
     const t = explore({ metric: "bunching_rate", scope: "routes", r1: "3" });
     expect(t).toContain("Buses or trains arriving almost together");
@@ -188,6 +193,7 @@ describe("route page", () => {
     expect(t).toContain("Low coverage");
     expect(t).toContain("What's a headway? A headway is the time between one bus or train and the next");
     expect(t).toContain("on a route scheduled every 12 minutes, under 3 minutes apart");
+    expect(t).toContain("aren't drawn on the chart or counted in rankings");
   });
 
   it("names directions the way riders do when the schedule allows", () => {
