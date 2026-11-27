@@ -179,6 +179,13 @@ describe("route page", () => {
     expect(t).toContain("Low coverage");
   });
 
+  it("a route with a note shows it on its page, and others don't", () => {
+    const r = route("3");
+    const t = text(renderToStaticMarkup(<RouteView index={index} route={{ ...r, key: "CGABLE" }} />));
+    expect(t).toContain("City of Coral Gables");
+    expect(text(renderToStaticMarkup(<RouteView index={index} route={r} />))).not.toContain("City of Coral Gables");
+  });
+
   it("an untracked route says it can't be measured", () => {
     const t = text(renderToStaticMarkup(<RouteView index={index} route={route("TROLLEY")} />));
     expect(t).toContain("doesn't carry this route");

@@ -128,6 +128,11 @@ export function MethodologyView(props: { index: SiteIndex }) {
             the inner loop's unobserved rate mostly measures feed coverage. Frequent routes where that happens are flagged
             as low coverage.
           </li>
+          <li>
+            Metrobus figures include the Coral Gables Trolley (CGABLE), the one city-run route the real-time feed carries:
+            about 4% of weekday bus trips. Days it doesn't run but the county's schedule lists it anyway, such as
+            Thanksgiving, are left out, each backed by a public source.
+          </li>
           <li>Collector outages and feed problems reduce coverage; affected trips are marked "no data".</li>
           <li>Everything here depends on the public feed as published; it may differ from the county's internal data.</li>
         </ul>

@@ -4,7 +4,7 @@ import { ControlBar, Panel, Segmented, Tabs, Tile, ViewSwitch, type Option, type
 import { MetricResult } from "../components/MetricResult";
 import { DataTable, WarningBadge, WINDOW_LABEL } from "../components/ui";
 import { buildResult, BY_LABEL, PERIOD_LABEL, PERIODS, periodUnavailable, type By, type Period } from "../explore";
-import { count, dateLabel, datesInWindow, directionLabel, duration, localTime, MODE_LABEL, pct } from "../format";
+import { count, dateLabel, datesInWindow, directionLabel, duration, localTime, MODE_LABEL, pct, ROUTE_NOTES } from "../format";
 import { aboutText, basisOf, formatMetric, METRIC, type MetricId } from "../metrics";
 import { href, pick, type Query } from "../router";
 import type { RouteDetail, SiteIndex, TripKind, WindowKey } from "../types";
@@ -68,6 +68,7 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?:
             Compare with other routes
           </a>
         </p>
+        {ROUTE_NOTES[route.key] && <p className="small callout">{ROUTE_NOTES[route.key]}</p>}
       </div>
       <Tabs label="Route views" tabs={tabs} value={tab} onChange={(t) => setQuery({ tab: t, period: query.period ?? "" })} />
       <div role="tabpanel">

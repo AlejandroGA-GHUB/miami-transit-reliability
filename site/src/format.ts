@@ -10,6 +10,14 @@ export const MODE_LABEL: Record<Mode, string> = {
   other: "Other",
 };
 
+/** Notes shown on a route's own page, for routes that are exceptions to how their mode is described. */
+export const ROUTE_NOTES: Record<string, string> = {
+  CGABLE:
+    "The Coral Gables Trolley is run by the City of Coral Gables, not Miami-Dade County. It's the only city-run " +
+    "route the real-time feed carries, and as a bus route it counts in the Metrobus figures (about 4% of weekday " +
+    "bus trips). Days it doesn't run but the county's schedule lists it anyway, such as Thanksgiving, are left out.",
+};
+
 /** 0.0669 -> "6.7%"; null -> "–". */
 export function pct(x: number | null | undefined, digits = 1): string {
   if (x === null || x === undefined || Number.isNaN(x)) return DASH;
