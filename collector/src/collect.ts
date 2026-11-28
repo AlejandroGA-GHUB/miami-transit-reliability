@@ -69,7 +69,7 @@ export async function collectFeed(
     try {
       const res = await fetchFn(url, {
         headers: { Authorization: env.SWIFTLY_API_KEY, Accept: "application/x-protobuf", "User-Agent": USER_AGENT },
-        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
+        signal: AbortSignal.timeout(feed.timeoutMs ?? FETCH_TIMEOUT_MS),
       });
       status = res.status;
       contentType = res.headers.get("content-type") ?? "";

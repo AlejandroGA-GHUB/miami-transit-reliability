@@ -12,6 +12,8 @@ export interface FeedConfig {
    * pipeline knows which snapshots were expected on any past date (pipeline agencies.py mirrors it).
    */
   cadence: readonly { fromMs: number; seconds: readonly number[] }[];
+  /** Per-attempt time limit for the whole response, body included (default FETCH_TIMEOUT_MS). */
+  timeoutMs?: number;
 }
 
 /**
@@ -40,6 +42,10 @@ export const FEEDS: readonly FeedConfig[] = [
     everyMinutes: 5,
     maxBytes: 4_000_000,
     cadence: [{ fromMs: 0, seconds: [0] }],
+    // ~1 MB, and Swiftly sometimes sends it slowly: on 2026-11-27, 4 of 340 fetches got a 200 but the body
+    // didn't finish within 10 s on either attempt. Fetched every 5 minutes, so a longer limit costs nothing
+    // (same request count) and can't run into the next trip-updates fetch.
+    timeoutMs: 20_000,
   },
 ];
 

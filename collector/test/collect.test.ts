@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { collectFeed, dueFeeds, fetchSeconds, runMinute } from "../src/collect";
-import { FEEDS, FETCH_ATTEMPTS, VP_20S_FROM } from "../src/config";
+import { FEEDS, FETCH_ATTEMPTS, FETCH_TIMEOUT_MS, VP_20S_FROM } from "../src/config";
 import { controlStateKey } from "../src/keys";
 import { SECRET, T0, bytes, makeEnv, steppingClock, stubFetch } from "./helpers";
 
@@ -99,6 +99,25 @@ describe("collectFeed", () => {
     expect(result.error).toContain("<redacted>");
     expect(result.error).not.toContain(SECRET);
     expect(bucket.text("raw/miami/vehicle-positions/2026-11-17/150000.err.json")).not.toContain(SECRET);
+  });
+
+  it("gives trip updates (about 1 MB) twice as long as vehicle positions per attempt", async () => {
+    const limits: number[] = [];
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms: number) => {
+      limits.push(ms);
+      return real(ms);
+    });
+    try {
+      for (const feed of [VP, TU]) {
+        const { env } = makeEnv();
+        const { fn } = stubFetch(() => protobuf(500));
+        await collectFeed(env, feed, T0, fn, steppingClock(T0));
+      }
+    } finally {
+      spy.mockRestore();
+    }
+    expect(limits).toEqual([FETCH_TIMEOUT_MS, 20_000]);
   });
 
   it("retries once after a timeout and stores the second response", async () => {
