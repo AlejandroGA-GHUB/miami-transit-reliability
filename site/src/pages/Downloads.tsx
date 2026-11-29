@@ -9,10 +9,10 @@ import type { DownloadFile, Downloads, SiteIndex } from "../types";
 const DICTIONARY = `${REPO_URL}/blob/main/docs/data-dictionary.md`;
 const LICENSE = "https://creativecommons.org/licenses/by/4.0/";
 
-function DownloadLink(props: { file: DownloadFile; label: string; kind: string }) {
+function DownloadLink(props: { file: DownloadFile; label: string; kind: string; plain?: boolean }) {
   const { file, label, kind } = props;
   return (
-    <a className="download" href={dataUrl(file.file)} download>
+    <a className={`download${props.plain ? " plain" : ""}`} href={dataUrl(file.file)} download>
       {label}
       <small>
         {kind}, {fileSize(file.bytes)}
@@ -42,15 +42,18 @@ export function DownloadsView(props: { index: SiteIndex; downloads: Downloads; q
 
       <section className="card">
         <h2>Spreadsheets</h2>
-        <p className="muted small">Every day so far, in one file each. They open in Excel or Google Sheets.</p>
+        <p className="muted small">Every day so far, in one file each. Open them in Excel or Google Sheets. A second sheet explains every column.</p>
         <div className="download-list">
           <div>
             <h3>Daily figures</h3>
             <p>
-              One row per route and day: trips scheduled, observed, canceled and unobserved, and on time, early and late. Rows
-              named <code>ALL</code>, <code>ALL_BUS</code>, <code>ALL_RAIL</code> and <code>ALL_MOVER</code> are totals.
+              One row per route and day: trips scheduled, observed, canceled and unobserved, and on time, early and late. Each
+              day starts with totals.
             </p>
-            <DownloadLink file={d.tables.daily_figures} label="Download daily figures" kind="CSV" />
+            <div className="download-row">
+              <DownloadLink file={d.tables.daily_figures.excel} label="Download daily figures" kind="Excel" />
+              <DownloadLink file={d.tables.daily_figures.csv} label="For analysis" kind="CSV" plain />
+            </div>
           </div>
           <div>
             <h3>Bunching and gaps</h3>
@@ -58,7 +61,10 @@ export function DownloadsView(props: { index: SiteIndex; downloads: Downloads; q
               One row per frequent route, direction and day: the scheduled and observed wait, and how often vehicles came bunched
               or after a long gap.
             </p>
-            <DownloadLink file={d.tables.bunching_and_gaps} label="Download bunching and gaps" kind="CSV" />
+            <div className="download-row">
+              <DownloadLink file={d.tables.bunching_and_gaps.excel} label="Download bunching and gaps" kind="Excel" />
+              <DownloadLink file={d.tables.bunching_and_gaps.csv} label="For analysis" kind="CSV" plain />
+            </div>
           </div>
         </div>
       </section>
@@ -111,7 +117,7 @@ export function DownloadsView(props: { index: SiteIndex; downloads: Downloads; q
           ]}
         />
         <p className="footnote">
-          What every column means: <a href={DICTIONARY}>data dictionary</a>. How it's made: <a href="#/methodology">Methodology</a>.
+          What every CSV and Parquet column means: <a href={DICTIONARY}>data dictionary</a>. How it's made: <a href="#/methodology">Methodology</a>.
         </p>
       </section>
 

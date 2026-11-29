@@ -162,11 +162,17 @@ export interface DownloadFile {
   bytes: number;
 }
 
+export interface DownloadTable {
+  rows: number;
+  excel: DownloadFile;
+  csv: DownloadFile;
+}
+
 /** downloads.json: what the Downloads page offers. */
 export interface Downloads {
   first_date: string;
   latest_date: string;
-  tables: { daily_figures: DownloadFile & { rows: number }; bunching_and_gaps: DownloadFile & { rows: number } };
+  tables: { daily_figures: DownloadTable; bunching_and_gaps: DownloadTable };
   /** Stop times are offered for the most recent days only. */
   days: { date: string; trips: DownloadFile | null; stop_times: DownloadFile | null }[];
 }

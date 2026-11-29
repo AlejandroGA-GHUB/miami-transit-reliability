@@ -1,8 +1,9 @@
 """Builds the site's downloadable files from the published outputs. Never the raw feed.
 
 Files, under {out}/{agency}/downloads/:
-  {agency}-daily-figures.csv           one row per route and day (daily_metrics), every date
-  {agency}-bunching-and-gaps.csv       one row per frequent route, direction and day (headways), every date
+  {agency}-daily-figures.xlsx, .csv      one row per measured route and day (daily_metrics), every date
+  {agency}-bunching-and-gaps.xlsx, .csv  one row per frequent route, direction and day (headways), every date
+                                         The .xlsx is for reading (spreadsheets.py); the .csv has the table's columns.
   trips/{agency}-trips-{date}.parquet            every scheduled trip and its status, every date
   stop-times/{agency}-stop-times-{date}.parquet  estimated stop times (arrivals), the last 30 dates only: they are
                                                  ~3.4 MB a day, and every file ships with every site deploy
@@ -23,6 +24,7 @@ from pathlib import Path
 import polars as pl
 
 from .site_data import Processed
+from .spreadsheets import bunching_and_gaps_workbook, daily_figures_workbook, measured
 
 CSV_DIGITS = 6
 TABLES = {"trips": "trips", "arrivals": "stop-times"}  # processed table -> folder and file name
@@ -61,7 +63,7 @@ class DownloadFiles:
 
     def finish(self, p: Processed) -> dict:
         """Writes the CSVs and returns the list of everything offered (downloads.json)."""
-        figures = p.metrics.drop("key").sort("service_date", maintain_order=True)
+        figures = measured(p.metrics).drop("key").sort("service_date", maintain_order=True)
         waits = p.headways.select(
             "service_date",
             "route_id",
@@ -72,8 +74,8 @@ class DownloadFiles:
             "first_date": p.dates[0],
             "latest_date": p.dates[-1],
             "tables": {
-                "daily_figures": self._csv("daily-figures", figures),
-                "bunching_and_gaps": self._csv("bunching-and-gaps", waits),
+                "daily_figures": self._table("daily-figures", figures, daily_figures_workbook(p)),
+                "bunching_and_gaps": self._table("bunching-and-gaps", waits, bunching_and_gaps_workbook(p)),
             },
             "days": [
                 {"date": d, "trips": f.get("trips"), "stop_times": f.get("arrivals")}
@@ -81,11 +83,14 @@ class DownloadFiles:
             ],
         }
 
-    def _csv(self, name: str, df: pl.DataFrame) -> dict:
-        file = f"downloads/{self.agency}-{name}.csv"
-        data = df.write_csv(float_precision=CSV_DIGITS).encode()
-        self._write(file, data)
-        return {"file": file, "bytes": len(data), "rows": df.height}
+    def _table(self, name: str, df: pl.DataFrame, xlsx: bytes) -> dict:
+        out: dict = {"rows": df.height}
+        csv = df.write_csv(float_precision=CSV_DIGITS).encode()
+        for kind, data in (("excel", xlsx), ("csv", csv)):
+            file = f"downloads/{self.agency}-{name}.{'xlsx' if kind == 'excel' else 'csv'}"
+            self._write(file, data)
+            out[kind] = {"file": file, "bytes": len(data)}
+        return out
 
     def _write(self, file: str, data: bytes) -> None:
         path = self.root / file

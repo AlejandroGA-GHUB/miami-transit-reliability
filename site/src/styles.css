@@ -1045,6 +1045,17 @@ details.disclosure[open] > summary {
 .download:hover {
   background: var(--wash);
 }
+.download-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.download.plain {
+  border-color: transparent;
+  color: var(--link);
+  font-weight: 400;
+}
 .download small {
   color: var(--ink-2);
   font-weight: 400;

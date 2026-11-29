@@ -9,8 +9,9 @@ Four of the tables are offered on the site's Downloads page under
 
 | Download | Table | Dates | Differences |
 |---|---|---|---|
-| Daily figures (CSV) | `daily_metrics` | all, in one file | none |
+| Daily figures (CSV) | `daily_metrics` | all, in one file | without routes whose trips are all `not_tracked` |
 | Bunching and gaps (CSV) | `headways` | all, in one file | adds `service_date` and `route_short_name` |
+| The same two (Excel) | | all, in one file | fewer columns, readable names, percentages and minutes; explained on their Notes sheet |
 | Trips (Parquet) | `trips` | one file per day | the published file, byte for byte |
 | Stop times (Parquet) | `arrivals` | one file per day, the last 30 | without `vehicle_id`; the date is in the file name |
 

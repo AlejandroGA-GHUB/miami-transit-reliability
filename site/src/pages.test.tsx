@@ -396,8 +396,8 @@ describe("downloads", () => {
     first_date: "2026-11-17",
     latest_date: "2026-11-18",
     tables: {
-      daily_figures: { ...file("miami-daily-figures.csv", 148_866), rows: 2 },
-      bunching_and_gaps: { ...file("miami-bunching-and-gaps.csv", 24_260), rows: 2 },
+      daily_figures: { excel: file("miami-daily-figures.xlsx", 90_000), csv: file("miami-daily-figures.csv", 148_866), rows: 2 },
+      bunching_and_gaps: { excel: file("miami-bunching-and-gaps.xlsx", 20_000), csv: file("miami-bunching-and-gaps.csv", 24_260), rows: 2 },
     },
     days: [
       { date: "2026-11-17", trips: file("trips/miami-trips-2026-11-17.parquet", 223_178), stop_times: null },
@@ -412,8 +412,9 @@ describe("downloads", () => {
   it("offers the newest day first, with sizes and the license", () => {
     const html = renderToStaticMarkup(<DownloadsView index={index} downloads={d} />);
     const t = text(html);
-    expect(html).toMatch(/href="[^"]*data\/miami\/downloads\/miami-daily-figures.csv" download/);
-    expect(t).toContain("CSV, 149 KB");
+    expect(html).toMatch(/href="[^"]*data\/miami\/downloads\/miami-daily-figures.xlsx" download/);
+    expect(t).toContain("Download daily figures Excel, 90 KB");
+    expect(t).toContain("For analysis CSV, 149 KB");
     expect(t).toContain("Download stop times, Wed, Nov 18 Parquet, 3.7 MB");
     expect(t).toContain("Creative Commons Attribution 4.0");
     expect(t).toContain("not against people timing buses at stops");

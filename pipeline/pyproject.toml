@@ -17,6 +17,7 @@ dependencies = [
   "gtfs-realtime-bindings>=1.0",
   "pyyaml>=6.0",
   "numpy>=2.0",
+  "xlsxwriter>=3.2",
 ]
 
 [project.scripts]

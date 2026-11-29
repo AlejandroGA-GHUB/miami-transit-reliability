@@ -44,7 +44,7 @@ describe.skipIf(!present)("real site data", () => {
     const index = read<SiteIndex>("index.json");
     const d = read<Downloads>("downloads.json");
     expect(d.days.map((x) => x.date)).toEqual(index.dates);
-    const files = [...Object.values(d.tables), ...d.days.flatMap((x) => [x.trips, x.stop_times])].filter((f) => f !== null);
+    const files = [...Object.values(d.tables).flatMap((t) => [t.excel, t.csv]), ...d.days.flatMap((x) => [x.trips, x.stop_times])].filter((f) => f !== null);
     for (const f of files) {
       const { size } = statSync(new URL(f.file, base));
       expect(size, f.file).toBe(f.bytes);
