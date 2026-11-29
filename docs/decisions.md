@@ -14,8 +14,8 @@ the first week, 22.6% of on-time verdicts sat within 45 seconds of a cut-off. Tr
 larger and change slowly: of 276 cancellations on Nov 24, only 6 showed up in a single snapshot. Fetching them
 every minute projected to about 13 GB a month, over the 10 GB limit, before compression into daily archives.
 
-**Result:** the median error fell from 17.3 s (Saturday, Nov 21) to 6.3 s (Saturday, Nov 28) in the leave-one-out
-check, and from 46.6 s to 19.0 s for 90% of estimates.
+**Result:** the median error fell from 17.2 s (Saturday, Nov 21) to 6.3 s (Saturday, Nov 28) in the leave-one-out
+check, and from 46.5 s to 19.0 s for 90% of estimates.
 
 **What went wrong:** for the first half day, the :20 snapshot was identical to the :00 one in all 180 pairs
 checked. Cloudflare starts the job about 28 seconds after the minute, so both were fetched together. Fetches now
