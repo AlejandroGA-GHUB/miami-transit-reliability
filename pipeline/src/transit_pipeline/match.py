@@ -1,6 +1,6 @@
 """Matches real-time observations to scheduled trips and assigns each trip a status.
 
-Statuses (spec §5):
+Statuses (docs/methodology.md):
   observed    enough position reports with forward progress
   canceled    explicitly CANCELED in trip updates (and not observed)
   no_data     not observed, and the collector missed too much of the trip's span to judge it

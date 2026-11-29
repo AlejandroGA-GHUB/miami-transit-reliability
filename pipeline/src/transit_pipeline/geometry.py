@@ -1,4 +1,4 @@
-"""Route-shape geometry: positions to distance along the shape (spec §11, step 1).
+"""Route-shape geometry: positions to distance along the shape (docs/methodology.md §4).
 
 Coordinates are projected onto a local plane (equirectangular around the shape's first point). Across a
 county-sized area the distortion is far below GPS error.

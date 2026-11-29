@@ -1,4 +1,4 @@
-"""Publishes a run's outputs to R2 under processed/{agency}/ (spec §10.2 step 9), kept forever.
+"""Publishes a run's outputs to R2 under processed/{agency}/ (docs/methodology.md §8), kept forever.
 
 The data files go first and the run record last: a run record in R2 means every file it lists is there and
 verified, which is what retention (retention.py) and the pending-date search rely on. Each upload is read

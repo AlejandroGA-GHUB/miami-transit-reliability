@@ -1,9 +1,9 @@
-"""On-time performance at timepoints and headway metrics for frequent routes (spec §5).
+"""On-time performance at timepoints and headway metrics for frequent routes (docs/methodology.md).
 
 Both are built from inferred stop times (arrivals.py), so they inherit its limits: estimates come from the
 vehicles' own GPS reports about once a minute, and estimates bracketed by long report gaps are left out.
 
-Choices, each from measuring the 2026-11-18 data (spec §18):
+Choices, each from measuring the 2026-11-18 data (docs/decisions.md):
 - A stop is judged by its **departure** (a bus that leaves early is the one riders miss; buses arriving early
   at a timepoint and holding are on time), except the last stop, judged by arrival.
 - The **first stop is not judged**: vehicles reposition around terminals before leaving, and minute-level

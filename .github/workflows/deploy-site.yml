@@ -1,7 +1,7 @@
 name: Deploy site
 
 # Builds the dashboard from everything published in R2 (processed/miami/...) and uploads it to Cloudflare
-# Pages (spec §14, option B: the data is baked into the static deploy, so visitors never cost R2 operations).
+# Pages (the data is baked into the static deploy, so visitors never cost R2 operations).
 # Runs after every daily pipeline run (new data), on site changes, and by hand.
 on:
   workflow_run:

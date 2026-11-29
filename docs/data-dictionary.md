@@ -2,7 +2,7 @@
 
 The processed tables the pipeline publishes for each service day, and the run record that describes how
 they were made. Every column below is in the files as published (checked against the 2026-11-18 output).
-For how each value is computed and why, see `methodology.md` and spec §5 and §11.
+For how each value is computed and why, see `methodology.md` and `decisions.md`.
 
 The downloads aren't public yet; this describes the layout they'll have.
 
@@ -32,7 +32,7 @@ processed/{agency}/
 - **Empty values.** A null means "not defined" (e.g. a rate with nothing to divide by), never zero.
 - Each date is published once. Fixes to the method apply to later dates; the run record's
   `pipeline_version` says which code made a file. The one exception: before launch, the first week
-  (Nov 18–24, 2026) was republished with the corrected rules (spec §18, 2026-11-25).
+  (Nov 18–24, 2026) was republished with the corrected rules on 2026-11-25.
 
 ## trips
 

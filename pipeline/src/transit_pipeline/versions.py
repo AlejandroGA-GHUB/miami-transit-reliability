@@ -1,4 +1,4 @@
-"""Which static GTFS version applies to a service date (spec §10.3).
+"""Which static GTFS version applies to a service date (docs/methodology.md §1).
 
 Rule: among versions published by the end of the service date that have any active service on it,
 use the most recently published. A new version therefore takes over from its first service date,

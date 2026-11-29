@@ -1,4 +1,4 @@
-"""Inferred stop arrival times from position reports (spec §11).
+"""Inferred stop arrival times from position reports (docs/methodology.md §4).
 
 For each observed trip: project its vehicle's reports onto the trip's shape, clean the track so it only
 moves forward, then interpolate when the vehicle entered (arrival) and left (departure) each stop's radius.

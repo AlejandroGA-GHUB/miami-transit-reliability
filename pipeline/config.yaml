@@ -1,4 +1,4 @@
-# Thresholds for the reliability metrics (spec §5). Every value here is listed on the methodology page.
+# Thresholds for the reliability metrics (docs/methodology.md). Every value here is listed on the methodology page.
 
 observed_trip:
   # A scheduled trip counts as observed when the real-time feed assigns at least this many distinct
@@ -91,7 +91,7 @@ scope:
   auto_track_days: 3
 
 arrivals:
-  # Inferring when vehicles reached stops from ~60 s position reports (spec §11). Measured 2026-11-17:
+  # Inferring when vehicles reached stops from position reports (docs/methodology.md §4). Measured 2026-11-17, at 60 s:
   # median 60 s between a vehicle's reports, 90th percentile 76 s.
   off_shape_m: 100        # reports farther than this from the trip's shape are dropped (detours, GPS error)
   back_jitter_m: 50       # backward moves up to this are flattened; larger ones are dropped
@@ -115,7 +115,7 @@ arrivals:
 on_time:
   # A timepoint is on time from 1 minute early to 5 minutes late: the common US convention. Judged by
   # departure (arrival at the last stop); the first stop is not judged (terminal repositioning).
-  # MDT's own window is not yet verified (spec §5 [VERIFY]); don't compare with MDT's reported OTP until it is.
+  # MDT's own window is not confirmed (docs/decisions.md); don't compare with MDT's reported OTP until it is.
   early_s: 60
   late_s: 300
   # Arriving early at the last stop isn't early for riders (everyone gets off): counts as on time.
@@ -179,6 +179,6 @@ daily:
   first_service_date: "2026-11-18"
   max_dates_per_run: 7
   # Flag (don't block) a route whose unobserved rate moved more than this many points since the previous
-  # service date, when both days judged at least this many of its trips (spec §12.2).
+  # service date, when both days judged at least this many of its trips (docs/methodology.md §8).
   unobserved_rate_jump_points: 0.15
   jump_min_judged_trips: 20

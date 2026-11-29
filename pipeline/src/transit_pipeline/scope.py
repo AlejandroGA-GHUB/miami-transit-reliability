@@ -1,4 +1,4 @@
-"""Which routes count toward the rates, and the alerts that need the owner (spec §5, §12.2).
+"""Which routes count toward the rates, and the alerts that need the owner (docs/methodology.md §3 and §8).
 
 A route is **not tracked** (its trips are left out of every rate) when Swiftly's route list doesn't include it,
 or when it is a config exception (`scope.not_in_realtime_feed`: listed by Swiftly, but no vehicle reports).

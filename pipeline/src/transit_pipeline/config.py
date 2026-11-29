@@ -23,7 +23,7 @@ class Thresholds:
     # A not-tracked route joins once this share of its trips is observed on this many consecutive service days.
     auto_track_min_observed_share: float = 0.8
     auto_track_days: int = 3
-    # Arrival inference (spec §11)
+    # Arrival inference (docs/methodology.md §4)
     off_shape_m: float = 100.0
     back_jitter_m: float = 50.0
     max_speed_mps: float = 40.0
@@ -32,13 +32,13 @@ class Thresholds:
     continue_into_next_s: float = 900.0
     continue_max_short_m: float = 500.0
     last_stop_radius_m: float = 150.0
-    # On-time window at timepoints (spec §5)
+    # On-time window at timepoints (docs/methodology.md)
     on_time_early_s: int = 60
     on_time_late_s: int = 300
     on_time_early_ok_at_last_stop: bool = True
     on_time_route_types: frozenset[str] = frozenset({"3"})
     on_time_min_timepoints_for_rate: int = 20
-    # Headways (spec §5)
+    # Headways (docs/methodology.md)
     frequent_max_headway_s: int = 900
     frequent_window_start_s: int = 7 * 3600
     frequent_window_end_s: int = 19 * 3600
@@ -140,7 +140,7 @@ def load_direction_names(path: Path | None = None) -> dict[str, dict[str, str]]:
 
 @dataclass(frozen=True)
 class DailySettings:
-    """The `daily` section: which service dates the nightly job processes and the checks it runs (spec §12.2)."""
+    """The `daily` section: which service dates the nightly job processes, and its checks (docs/methodology.md §8)."""
 
     first_service_date: date = date(2026, 11, 18)
     max_dates_per_run: int = 7

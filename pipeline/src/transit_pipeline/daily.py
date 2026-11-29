@@ -1,4 +1,4 @@
-"""The nightly job (spec §15 phase 4): process every unpublished service date, check it, publish it.
+"""The nightly job: process every unpublished service date, check it, publish it.
 
 Idempotent: a date is pending until its run record is in R2, so a missed or failed night is caught up on
 the next run, oldest date first. Dates whose real-time data isn't final yet are left for a later run.

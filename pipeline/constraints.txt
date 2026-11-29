@@ -3,7 +3,7 @@
 # stop time across an on-time boundary, so published days come from one fixed environment: this file, plus
 # the runner image and Python pinned in the workflows (ubuntu-26.04, 3.12.16). Each run record lists the
 # environment that made it. Upgrade deliberately: change a version, re-run a published date with
-# `daily --no-publish`, and log any difference (spec §18).
+# `daily --no-publish`, and log any difference (docs/decisions.md).
 boto3==1.44.11
 botocore==1.44.11
 gtfs-realtime-bindings==3.0.0

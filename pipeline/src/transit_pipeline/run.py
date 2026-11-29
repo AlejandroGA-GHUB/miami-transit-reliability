@@ -212,7 +212,7 @@ def process_service_date(
         "schedule": {"key": sel.version.key, "sha256": sel.sha256, "selection": sel.reason},
         "observation_window_utc": [w.isoformat() for w in window],
         "input_snapshots": inputs,
-        # Collector runs in the observation window: scheduled, stored, and fetches that failed (spec §9.1).
+        # Collector runs in the observation window: scheduled, stored, and fetches that failed (docs/methodology.md §8).
         "collector": collector,
         "decode_failures": decode_failures,
         "scheduled_trips": trips.height,

@@ -1,4 +1,4 @@
-"""Data-derived accuracy checks for inferred arrivals (spec §12.3).
+"""Data-derived accuracy checks for inferred arrivals (docs/methodology.md §7).
 
 These use the same vehicle GPS the estimates come from, so they are NOT independent ground truth. They
 measure the interpolation error, not GPS error or a mislabeled trip, and every published figure says so.

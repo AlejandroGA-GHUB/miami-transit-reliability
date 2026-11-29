@@ -1,4 +1,4 @@
-"""Per-agency settings: the feed adapter configuration (spec §8)."""
+"""Per-agency settings: the feed adapter configuration."""
 
 from __future__ import annotations
 

@@ -1,4 +1,4 @@
-"""Daily per-route metrics from trip statuses (spec §5)."""
+"""Daily per-route metrics from trip statuses (docs/methodology.md)."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ def daily_route_metrics(trips: pl.DataFrame) -> pl.DataFrame:
     """One row per route plus aggregate rows (ALL, ALL_BUS, ALL_RAIL, ALL_MOVER).
 
     Rates use only trips that could be judged: scheduled minus no_data minus not_tracked.
-      unobserved_rate = unobserved / judged     (spec §5's (scheduled - observed - canceled) / scheduled,
+      unobserved_rate = unobserved / judged     ((scheduled - observed - canceled) / scheduled,
       canceled_rate   = canceled / judged        restricted to trips the collector and feed could see)
       judged_share    = judged / tracked         (how much of the tracked day the numbers speak for)
     Aggregate rows exclude not_tracked trips entirely.

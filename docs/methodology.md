@@ -3,7 +3,7 @@
 How every published number is made. Thresholds are referred to by their names in `pipeline/config.yaml`.
 The values in effect for a day are copied into that day's run record (`thresholds`), so a past day can
 always be read with the rules that made it. Column definitions are in `data-dictionary.md`; the reasons
-for each choice, with the measurements behind them, are in the decision log (spec §18).
+behind the main choices, and what was measured, are in `decisions.md`.
 
 ## 1. Inputs
 
@@ -28,8 +28,7 @@ for each choice, with the measurements behind them, are in the decision log (spe
 - **Reviewed "didn't run" days** (`did_not_run` in `pipeline/config.yaml`): when the schedule lists a route on
   a day it publicly doesn't run (a holiday exception missing from the county's schedule), its trips that day
   are removed, as if the schedule had the exception. Each entry needs a public source, and the run record
-  lists the removed trips. The first: the Coral Gables Trolley on Thanksgiving 2026, which the county's
-  schedule listed as running (230 trips) while the city runs no trolley that day.
+  lists the removed trips.
 - A day's real-time data is read from 1 hour before its first scheduled departure to 1 hour after its last
   scheduled arrival (the observation window). Real-time reports count for a service date only when their
   `start_date` is that date (a cancellation without a `start_date` counts too).
@@ -97,15 +96,13 @@ The feed reports positions, not stop times, so stop times are estimated for each
    `max_interp_gap_s` are published but not used in on-time or headway metrics.
 6. **The last stop.** Buses often wait in the terminal short of the stop itself, so the arrival at the last
    stop is when the vehicle came within `last_stop_radius_m` (150 m) of it, measured along the route and
-   never before it left the previous stop. With the ordinary 25 m radius, 11% of the recovered arrivals on
-   Nov 28 (item 7) took more than 2 minutes to cover the last 150 m, typically sitting about 60 m from the
-   stop, and were counted late. Some of those may be real queues, which this rule also forgives.
+   never before it left the previous stop. A real queue outside the
+   terminal is forgiven too: the feed can't tell it from a layover.
 7. **Past the relabel.** Near the end of a trip the feed usually moves the vehicle to its next trip before
    it reaches the last stop, so the trip's own reports stop short. A track that ends within
    `continue_max_short_m` (500 m) of the last stop without arriving continues with the same vehicle's next
    reports, whatever trip they're labeled with, for up to `continue_into_next_s` (15 minutes) and only
-   while they stay on the trip's shape. The usual cleaning and gap rules apply. On Nov 28, 3,710 bus
-   arrivals at last-stop timepoints were judged. No independent source confirms these arrivals.
+   while they stay on the trip's shape. The usual cleaning and gap rules apply. No independent source confirms these arrivals.
 
 ## 5. On time
 
@@ -148,7 +145,7 @@ The feed reports positions, not stop times, so stop times are estimated for each
 
 ## 7. Accuracy of estimated stop times
 
-There are no independent field observations (owner's decision, spec §18). Two checks run every day
+There are no independent field observations. Two checks run every day
 against the vehicles' own reports. They measure the estimation method, not GPS error and not a vehicle
 logged into the wrong trip. **Every published accuracy figure says it isn't independent.**
 

@@ -38,7 +38,7 @@ flowchart LR
 | `collector/` | TypeScript, Cloudflare Worker + R2 | Saves GTFS-RT snapshots unchanged (vehicle positions every 20 seconds, trip updates every 5 minutes), archives the static schedule daily, checks R2 usage hourly, and starts the nightly chain |
 | `pipeline/` | Python (Polars, NumPy) | Per service day, reproducible: schedule version selection, trip matching, stop-time estimates, metrics, checks, Parquet output |
 | `site/` | React + Vite, Cloudflare Pages | Static dashboard built from the published data each night |
-| `docs/` | Markdown | [Spec and decision log](docs/spec.md), [methodology](docs/methodology.md), [data dictionary](docs/data-dictionary.md) |
+| `docs/` | Markdown | [Methodology](docs/methodology.md), [decisions](docs/decisions.md), [data dictionary](docs/data-dictionary.md) |
 
 Everything runs on free tiers (Cloudflare Workers, R2 and Pages; GitHub Actions). Raw snapshots are kept for 60 days as compressed daily archives; processed tables are kept indefinitely.
 
@@ -83,7 +83,7 @@ node --env-file=.env scripts/probe-feeds.mjs
 
 ## How the numbers are made
 
-[`docs/methodology.md`](docs/methodology.md) has the exact rules and thresholds; [`docs/data-dictionary.md`](docs/data-dictionary.md) describes every published column. In short: a trip is *observed* when the feed shows it making progress, *canceled* when the feed says so, and *unobserved* otherwise. Unobserved means it didn't appear in the public feed, which isn't proof it didn't run. Stop times are estimated from positions about a minute apart, and their accuracy is checked daily against the vehicles' own reports (not independent field observations).
+[`docs/methodology.md`](docs/methodology.md) has the exact rules and thresholds; [`docs/data-dictionary.md`](docs/data-dictionary.md) describes every published column; [`docs/decisions.md`](docs/decisions.md) explains why the rules are what they are and what was corrected along the way. In short: a trip is *observed* when the feed shows it making progress, *canceled* when the feed says so, and *unobserved* otherwise. Unobserved means it didn't appear in the public feed, which isn't proof it didn't run. Stop times are estimated from positions about 20 seconds apart, and their accuracy is checked daily against the vehicles' own reports (not independent field observations).
 
 ## Credits
 

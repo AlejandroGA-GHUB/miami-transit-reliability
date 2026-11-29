@@ -1,22 +1,17 @@
 # CLAUDE.md
 
-The full design and decision log are in `docs/spec.md`. Read §1 (working agreement) and §18 (decision log) before starting work.
+How the numbers are made is in `docs/methodology.md`; why, in `docs/decisions.md`. Working rules for the maintainer's sessions, when present: @private/rules.md
 
-## Hard rules
-- **R2 free tier is a hard cap:** 10 GB storage, 1M Class A ops, 10M Class B ops per month. Design for at most 50% of each. Show the projected usage before deploying anything that touches R2. LIST counts as Class A.
-- **Swiftly API:** 180 requests per 15 minutes, shared by everything that uses the key.
-- **Never read `.env`.** It holds `SWIFTLY_API_KEY`, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. Load them through `node --env-file=.env` (or the pipeline's own loader) or as secrets, and never print them.
-- $0 infrastructure: only Cloudflare free tier (Workers, R2, Pages) and GitHub free tier.
-- Work one phase at a time (spec §15). Stop after each phase and report what changed, how it was tested, and any caveats.
-- Claude commits at meaningful checkpoints (conventional messages, no attribution trailers). Only the user pushes.
-- No browser automation for UI testing.
-- Only publish measured numbers.
+## Rules
+- Never read `.env`. Load it through `node --env-file=.env` or the pipeline's own loader, and never print its values.
+- R2's free tier is a hard cap (10 GB storage, 1M Class A and 10M Class B operations per month; LIST counts as Class A). Swiftly's API allows 180 requests per 15 minutes, shared by everything that uses the key.
+- Only publish measured numbers, and label accuracy as not independent.
 
 ## Layout
 - `collector/`: Cloudflare Worker (TypeScript)
 - `pipeline/`: Python package; tests in `pipeline/tests`
 - `site/`: React + Vite dashboard
-- `docs/`: spec and methodology
+- `docs/`: methodology, decisions and data dictionary
 - `scripts/`: one-off tools
 
 ## Commands

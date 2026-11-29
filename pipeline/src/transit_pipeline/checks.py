@@ -1,4 +1,4 @@
-"""Data checks run on every daily output before it is published (spec §12.2).
+"""Data checks run on every daily output before it is published (docs/methodology.md §8).
 
 Errors block publishing (the date stays pending and the workflow fails). Flags are published with the run
 record for review: they are signals, not proof that something is wrong.

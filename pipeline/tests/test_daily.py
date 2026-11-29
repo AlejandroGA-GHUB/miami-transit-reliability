@@ -1,4 +1,4 @@
-"""The nightly job end to end on the golden day (spec phase 4: catch-up of a skipped day)."""
+"""The nightly job end to end on the golden day (catch-up of a skipped day)."""
 
 import json
 from datetime import UTC, date, datetime

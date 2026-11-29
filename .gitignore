@@ -31,3 +31,6 @@ Thumbs.db
 
 # Pipeline outputs (published to R2, never committed)
 pipeline/out/
+
+# Private working notes, not part of the repository
+private/

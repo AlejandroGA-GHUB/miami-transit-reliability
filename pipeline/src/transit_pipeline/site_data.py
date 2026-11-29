@@ -1,4 +1,4 @@
-"""Builds the dashboard's JSON from the published outputs in processed/ (spec §14).
+"""Builds the dashboard's JSON from the published outputs in processed/.
 
 The site never reads raw data or R2 directly: this build runs before each Pages deploy and its files are
 baked into the deploy (static, free to serve). Every number is recomputed from counts (rates are never
