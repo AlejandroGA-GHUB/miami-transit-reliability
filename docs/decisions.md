@@ -85,8 +85,9 @@ either problem. Arrival now means within 150 m, and recoveries must begin within
 53.3% before any of this, 55.2% with the first version and 56.6% now. The early rule raises it: without it, the
 first version gave 50.9%.
 
-**Still open:** routes 601 and 602 stay low (42.1% and 34.2% on Nov 28). Terminal waits don't explain it. Whether
-their trip labels follow the timetable is untested.
+**Checked since (Nov 29):** routes 601 and 602 stayed low (28.3% and 36.1% over Nov 18–28). A test of their trip
+labels found the buses really do run slower than scheduled; see the
+[accuracy report](accuracy-report.md#two-routes-that-stay-low-601-and-602).
 
 ## Headways
 

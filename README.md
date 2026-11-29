@@ -1,94 +1,89 @@
 # Miami Transit Record
 
-*An independent daily record of Miami-Dade transit service.*
+**Is Miami-Dade transit running as scheduled?** This project keeps an independent daily record of the county's
+buses, Metrorail and Metromover. It saves the live vehicle positions around the clock, compares each day with the
+published schedule, and shows the results at **[miamitransitrecord.com](https://miamitransitrecord.com)**.
 
-An open-source project that records Miami-Dade Transit's real-time vehicle data around the clock and compares it with the published schedule. It measures, per route and per day:
+> Not affiliated with Miami-Dade County or Swiftly.
 
-- **Unobserved trips** ("ghost buses"): scheduled trips that never appear in the real-time feed
-- **On-time performance** at timepoints and stops
-- **Headway reliability** on frequent routes (gaps, bunching, excess wait)
-- **Feed health:** how complete and consistent the real-time data is
+## What it answers
 
-> **Status:** collecting since 2026-11-17 and processing every night; the dashboard is deployed at [miamitransitrecord.com](https://miamitransitrecord.com) but unlisted while the first weeks of data are checked. No figures are published yet. Every figure this project publishes comes from measured runs and shows its data coverage.
+| Question | What it measures | Covers |
+|---|---|---|
+| Did the trip show up? | Scheduled trips that never appeared in the live feed ("ghost buses"), and canceled trips | Bus, Metrorail, Metromover |
+| Was it on time? | Arrivals and departures at the stops the schedule holds buses to: 1 minute early to 5 minutes late counts as on time | Bus |
+| How long was the wait? | Time between vehicles on frequent routes: bunching, long gaps and extra waiting | Frequent routes, all modes |
+| Can I trust the data? | How complete each day's recording is, and how accurate the estimated stop times are | Every day |
 
-> **Independence:** not affiliated with Miami-Dade County, DTPW or Swiftly.
+You can look at the whole system, one route or one direction, over a day, a week or a month.
 
-## Architecture
+## Reading the numbers
+
+- **"Never appeared" isn't proof a trip didn't run.** A bus with a broken tracker looks the same. Metromover
+  is affected most: the feed often shows fewer cars than scheduled.
+- **On time uses a common US window, because the county's own definition is pending.** We've asked the county how
+  it defines on time through a public records request. Until it answers, these rates shouldn't be compared with
+  the county's figures. Trains aren't judged on time because the feed's trip labels don't follow their timetable.
+- **Stop times are estimates** made from vehicle positions. Their accuracy is checked every day against the
+  vehicles' own GPS, not by independent observers.
+- **Every figure is measured,** never projected, and days with missing data are labeled.
+
+## How it works
 
 ```mermaid
 flowchart LR
-  feed["Swiftly GTFS-RT<br/>vehicle positions, trip updates"] -->|every 20 s| worker
-  gtfs["County GTFS schedule"] -->|daily| worker
-  subgraph cf["Cloudflare free tier"]
-    worker["collector/<br/>Worker (cron)"] -->|raw snapshots| r2[("R2 bucket")]
-    pages["site/<br/>Pages"]
-  end
-  worker -->|8 AM ET: start| gha
-  subgraph gha["GitHub Actions (nightly)"]
-    compact["compact.yml<br/>raw → daily archives"] --> daily["daily-pipeline.yml<br/>process, check, publish"] --> deploy["deploy-site.yml<br/>site data + build"]
-  end
-  r2 <--> compact
-  r2 <--> daily
-  r2 --> deploy
-  deploy --> pages
+  A["1. Record<br/>every 20 seconds"] --> B["2. Process<br/>every morning"] --> C["3. Publish<br/>to the website"]
 ```
 
-| Part | Tech | Role |
-|---|---|---|
-| `collector/` | TypeScript, Cloudflare Worker + R2 | Saves GTFS-RT snapshots unchanged (vehicle positions every 20 seconds, trip updates every 5 minutes), archives the static schedule daily, checks R2 usage hourly, and starts the nightly chain |
-| `pipeline/` | Python (Polars, NumPy) | Per service day, reproducible: schedule version selection, trip matching, stop-time estimates, metrics, checks, Parquet output |
-| `site/` | React + Vite, Cloudflare Pages | Static dashboard built from the published data each night |
-| `docs/` | Markdown | [Methodology](docs/methodology.md), [decisions](docs/decisions.md), [data dictionary](docs/data-dictionary.md) |
+1. **Record.** A small Cloudflare Worker saves the live vehicle positions every 20 seconds and trip updates every
+   5 minutes, plus the county's schedule daily.
+2. **Process.** Each morning, GitHub Actions matches yesterday's positions to the schedule, estimates when
+   each vehicle reached each stop, and checks the results before saving them.
+3. **Publish.** The website is rebuilt from the results.
 
-Everything runs on free tiers (Cloudflare Workers, R2 and Pages; GitHub Actions). Raw snapshots are kept for 60 days as compressed daily archives; processed tables are kept indefinitely.
+Everything runs on free tiers (Cloudflare and GitHub).
 
-## Development
+## What's in here
 
-Pipeline:
+| Folder | What it is |
+|---|---|
+| `collector/` | The Cloudflare Worker that records the feed (TypeScript) |
+| `pipeline/` | The daily processing (Python) |
+| `site/` | The website (React) |
+| `.github/workflows/` | The daily automation |
+| `docs/` | How the numbers are made |
+
+## Read more
+
+| If you want to know | Read |
+|---|---|
+| Exactly how each number is calculated | [Methodology](docs/methodology.md) |
+| Why it works this way, and what we got wrong | [Decisions](docs/decisions.md) |
+| How accurate the stop times are | [Accuracy report](docs/accuracy-report.md) |
+| What every column means | [Data dictionary](docs/data-dictionary.md) |
+
+## Try it
+
+Run the tests (no account or key needed; Node and Python 3.12 or newer):
 
 ```sh
 cd pipeline
-python -m venv .venv && . .venv/Scripts/activate   # Windows Git Bash; use .venv/bin/activate elsewhere
-pip install -e ".[dev]"
-pytest
+python -m venv .venv && . .venv/Scripts/activate   # Windows Git Bash; .venv/bin/activate elsewhere
+pip install -e ".[dev]" && pytest
+
+cd ../collector && npm install && npm test
+cd ../site && npm install && npm test
 ```
 
-Compact finished days of raw snapshots in R2 (needs the `R2_*` variables in `.env`):
+More commands are in [CLAUDE.md](CLAUDE.md). Processing real days needs your own copy of the recorder; see below.
 
-```sh
-cd pipeline
-transit-pipeline --env-file ../.env compact --dry-run   # report sizes only
-transit-pipeline --env-file ../.env compact             # archive + verify + delete raw
-transit-pipeline --env-file ../.env coverage            # captured/failed/missing snapshots per day
-transit-pipeline --env-file ../.env archive-static      # store the static GTFS if it changed
-```
+## Use it for another city
 
-Dashboard (React + Vite). It reads the JSON from `transit-pipeline site-data`; for local work, build that into `site/public/data/` (gitignored):
+You can, and the license allows it, but it isn't plug-and-play yet. You need your own accounts: a Swiftly API
+key for the agency, Cloudflare and GitHub. The agency settings (feed, time zone, route lists, site text) are still
+written for Miami in several files.
 
-```sh
-cd pipeline && transit-pipeline --env-file ../.env site-data --out ../site/public/data   # from R2
-cd ../site && npm install
-npm run dev        # local server
-npm test           # page tests on the golden fixture (+ a smoke test on public/data when present)
-npm run build      # static build in site/dist
-```
+## Credits and license
 
-Nightly in GitHub Actions: `compact.yml` (raw snapshots to daily archives), then `daily-pipeline.yml` (process, check and publish each finished service date to R2, apply retention), then `deploy-site.yml` (build the site data and deploy to Cloudflare Pages).
-
-Check the live feeds (needs `SWIFTLY_API_KEY` in `.env`; makes 2 API requests):
-
-```sh
-node --env-file=.env scripts/probe-feeds.mjs
-```
-
-## How the numbers are made
-
-[`docs/methodology.md`](docs/methodology.md) has the exact rules and thresholds; [`docs/data-dictionary.md`](docs/data-dictionary.md) describes every published column; [`docs/decisions.md`](docs/decisions.md) explains why the rules are what they are and what was corrected along the way. In short: a trip is *observed* when the feed shows it making progress, *canceled* when the feed says so, and *unobserved* otherwise. Unobserved means it didn't appear in the public feed, which isn't proof it didn't run. Stop times are estimated from positions about 20 seconds apart, and their accuracy is checked daily against the vehicles' own reports (not independent field observations).
-
-## Credits
-
-The unobserved-trip method follows [Chi Hack Night's Ghost Buses](https://github.com/chihacknight/chn-ghost-buses) project.
-
-## License
-
-Code: [MIT](LICENSE). The license for derived data will be set before data is published.
+The unobserved-trip method follows [Chi Hack Night's Ghost Buses](https://github.com/chihacknight/chn-ghost-buses).
+Code: [MIT](LICENSE). The license for the data will be set when downloads are published.

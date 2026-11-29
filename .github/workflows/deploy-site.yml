@@ -7,6 +7,7 @@ on:
   workflow_run:
     workflows: ["Daily pipeline"]
     types: [completed]
+    branches: [main]
   push:
     branches: [main]
     paths:
@@ -18,8 +19,9 @@ on:
 permissions:
   contents: read
 
+# Runs the job's `if` ignores get their own group, so they can't cancel a real deploy.
 concurrency:
-  group: deploy-site
+  group: ${{ (github.event_name != 'workflow_run' || (contains(fromJSON('["workflow_run", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.conclusion != 'skipped')) && 'deploy-site' || github.run_id }}
   cancel-in-progress: true # only the newest data matters
 
 env:
@@ -28,6 +30,8 @@ env:
 
 jobs:
   deploy:
+    # As in daily-pipeline.yml: only chained and dispatched pipeline runs count, and not ones that were ignored.
+    if: ${{ github.event_name != 'workflow_run' || (contains(fromJSON('["workflow_run", "workflow_dispatch"]'), github.event.workflow_run.event) && github.event.workflow_run.conclusion != 'skipped') }}
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     defaults:

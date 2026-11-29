@@ -10,6 +10,7 @@ on:
   workflow_run:
     workflows: ["Compact raw snapshots"]
     types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       date:
@@ -23,12 +24,16 @@ on:
 permissions:
   contents: read
 
+# Runs the job's `if` ignores get their own group, so they can't displace a real run waiting in this one.
 concurrency:
-  group: daily-pipeline
+  group: ${{ (github.event_name != 'workflow_run' || contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event.workflow_run.event)) && 'daily-pipeline' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   pipeline:
+    # A pull request can contain a workflow named like the one above, and its run would start this one. Only
+    # scheduled and dispatched compactions count; a pull request from a fork can't start those here.
+    if: ${{ github.event_name != 'workflow_run' || contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event.workflow_run.event) }}
     runs-on: ubuntu-26.04
     timeout-minutes: 120 # a 7-date catch-up takes ~35 min
     defaults:
