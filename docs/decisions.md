@@ -29,7 +29,8 @@ a storage read.
 ### Downloads ship with the site (Nov 29)
 Serving files from R2 would let anyone's downloads use up the free read limit, so they are part of each site build.
 Stop times are about 3.4 MB a day, so only the last 30 days are offered; the rest would add about 1.2 GB a year to
-every deploy.
+every deploy. Vehicle numbers are left out: they come straight from the feed, and would let anyone follow one
+vehicle, and possibly its driver, all day.
 
 ### The collector starts the nightly job, at 8 AM Eastern (Nov 18 and 20)
 GitHub's own schedule ran between 75 minutes and 15 hours late, so the Worker starts the job and the schedule is

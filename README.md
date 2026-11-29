@@ -30,11 +30,6 @@ You can look at the whole system, one route or one direction, over a day, a week
 
 ## How it works
 
-```mermaid
-flowchart LR
-  A["1. Record<br/>every 20 seconds"] --> B["2. Process<br/>every morning"] --> C["3. Publish<br/>to the website"]
-```
-
 1. **Record.** A small Cloudflare Worker saves the live vehicle positions every 20 seconds and trip updates every
    5 minutes, plus the county's schedule daily.
 2. **Process.** Each morning, GitHub Actions matches yesterday's positions to the schedule, estimates when

@@ -8,13 +8,16 @@ Files, under {out}/{agency}/downloads/:
                                                  ~3.4 MB a day, and every file ships with every site deploy
 and {out}/{agency}/downloads.json, the list the Downloads page shows.
 
-The Parquet files are the published ones, byte for byte, checked against the run record's SHA-256 (a mismatch
-stops the build). The only R2 reads beyond the site data's own are one per date older than 30 days (its trips).
+Each published Parquet file is checked against the run record's SHA-256 (a mismatch stops the build). Trips are
+offered byte for byte; stop times without `vehicle_id`, the feed's own identifier, which lets a reader follow one
+vehicle (and so possibly its driver) all day. The only R2 reads beyond the site data's own are one per date older
+than 30 days (its trips).
 """
 
 from __future__ import annotations
 
 import hashlib
+import io
 from pathlib import Path
 
 import polars as pl
@@ -23,6 +26,7 @@ from .site_data import Processed
 
 CSV_DIGITS = 6
 TABLES = {"trips": "trips", "arrivals": "stop-times"}  # processed table -> folder and file name
+PRIVATE_COLUMNS = {"arrivals": ["vehicle_id"]}  # left out of the download
 
 
 class DownloadError(RuntimeError):
@@ -42,10 +46,18 @@ class DownloadFiles:
         rel = f"{table}/service_date={day}/part.parquet"
         if run.get("outputs", {}).get(rel) != digest:
             raise DownloadError(f"{rel} doesn't match the SHA-256 in its run record")
+        if table in PRIVATE_COLUMNS:
+            buf = io.BytesIO()
+            pl.read_parquet(io.BytesIO(data)).drop(PRIVATE_COLUMNS[table]).write_parquet(buf, compression="zstd")
+            data = buf.getvalue()
         name = TABLES[table]
         file = f"downloads/{name}/{self.agency}-{name}-{day}.parquet"
         self._write(file, data)
-        self.days.setdefault(day, {})[table] = {"file": file, "bytes": len(data), "sha256": digest}
+        self.days.setdefault(day, {})[table] = {
+            "file": file,
+            "bytes": len(data),
+            "sha256": hashlib.sha256(data).hexdigest(),
+        }
 
     def finish(self, p: Processed) -> dict:
         """Writes the CSVs and returns the list of everything offered (downloads.json)."""
