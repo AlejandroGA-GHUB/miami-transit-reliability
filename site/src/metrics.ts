@@ -2,6 +2,7 @@
 // it exists. Pages build their controls from this list, so a metric is either selectable or shown disabled with
 // the reason, never silently missing.
 import { count, duration, pct } from "./format";
+import type { QA } from "./components/controls";
 import type { HeadwayDay, Summary, Thresholds, TripDetailSummary } from "./types";
 
 export type MetricGroup = "service" | "punctuality" | "waits" | "quality";
@@ -43,21 +44,45 @@ export interface MetricDef {
   better: "lower" | "higher";
   /** Only buses are judged on time; other modes are measured by headways. */
   busOnly?: boolean;
-  /** One or two sentences shown behind the ⓘ marker, quoting the published thresholds. */
+  /** One plain sentence, always in sight, quoting the published thresholds. */
   about: string | ((t: Thresholds) => string);
+  /** Short questions and answers behind the ⓘ marker and "More about this figure". */
+  more?: (t: Thresholds) => QA[];
 }
 
-/** What a headway is, in words for anyone. Shown wherever a headway figure is. */
-export const HEADWAY_PLAIN =
-  "A headway is the time between one bus or train and the next at the same stop. When service comes every few minutes, riders just show up instead of checking a timetable, so what matters is that vehicles come evenly spaced.";
-
 /** Why Metrorail and Metromover have no on-time figure. */
-export const NO_ON_TIME_PLAIN =
-  "Metrorail and Metromover come every few minutes, so riders don't plan around a timetable, and the real-time feed doesn't tie each train to one scheduled trip. So trains aren't judged on time. They're judged by their headways instead: the time between one train and the next, and how often trains come bunched together or after a long gap.";
+export const NO_ON_TIME_PLAIN = "Metrorail and Metromover aren't judged on time.";
+export const NO_ON_TIME_MORE: QA[] = [
+  { q: "Why not?", a: "The live feed doesn't tie each train to one trip in the timetable, so there's nothing reliable to compare." },
+  { q: "What's used instead?", a: "The wait between one train and the next: how often trains come bunched together, or after a long gap." },
+];
 
-/** Why observed trips and on-time checks are different counts. Shown wherever an on-time figure is explained. */
-export const ON_TIME_PLAIN =
-  "Observed only means the bus was seen running the trip. To check it against the schedule, we also need the moment it passed a timed stop: one of the few stops along a route where the county's schedule sets a time. Each trip is checked at every timed stop it passes except the first, where buses wait before leaving. A check is skipped when the bus's location reports around that stop are too far apart to tell when it passed. Most routes have several timed stops, so they get more checks than trips. A few, like the express routes, have times only at their two ends, so they get at most one check per trip.";
+/** What a headway is, in words for anyone. Shown wherever a headway figure is. */
+function headwayParts(t: Thresholds): QA[] {
+  return [
+    { q: "What's a headway?", a: "The time between one bus or train and the next at the same stop." },
+    {
+      q: "Which routes?",
+      a: `Frequent ones: scheduled every ${t.frequent_max_headway_s / 60} minutes or less between ${clock(t.frequent_window_start_s)} and ${clock(t.frequent_window_end_s)}, with a timed stop somewhere between their two ends.`,
+    },
+    { q: "Which days?", a: "Days when too few of a route's vehicles were in the feed are left out. The gaps would look longer than they were." },
+  ];
+}
+
+/** What a stop check is, and why there isn't one per observed trip. Shown wherever an on-time figure is. */
+function onTimeParts(): QA[] {
+  return [
+    {
+      q: "What's a stop check?",
+      a: "Buses are checked at timed stops: the few stops on a route where the county's schedule sets a time. One trip passes several, so most routes have more checks than trips.",
+    },
+    { q: "First and last stop", a: "The first stop isn't checked, because buses wait there before leaving. At the last stop, arriving early is on time." },
+    {
+      q: "Why isn't every trip checked?",
+      a: "A check is skipped when the bus's location reports were too far apart to tell when it passed. A few routes, like 601 and 602, have timed stops only at their two ends, so they get one check per trip at most.",
+    },
+  ];
+}
 
 /** The short version, for a disabled tile or option. */
 export const NO_ON_TIME_SHORT = "Trains are judged by the time between them instead";
@@ -80,8 +105,13 @@ export const METRICS: readonly MetricDef[] = [
     source: "summary",
     kind: "rate",
     better: "lower",
-    about:
-      "Scheduled trips that never appeared in the real-time feed and weren't canceled in it. This is an upper bound on trips that didn't run: a bus with its tracker off looks the same.",
+    about: "Scheduled trips that never showed up in the live feed and weren't canceled.",
+    more: () => [
+      {
+        q: "Does that mean they didn't run?",
+        a: "Not always. A bus with its tracker off, or logged into the wrong trip, looks the same. Read it as an upper limit on missing trips.",
+      },
+    ],
   },
   {
     id: "canceled_rate",
@@ -90,7 +120,7 @@ export const METRICS: readonly MetricDef[] = [
     source: "summary",
     kind: "rate",
     better: "lower",
-    about: "Scheduled trips the feed marked canceled and that never ran.",
+    about: "Scheduled trips the live feed marked as canceled and that weren't seen running.",
   },
   {
     id: "observed_rate",
@@ -99,8 +129,13 @@ export const METRICS: readonly MetricDef[] = [
     source: "summary",
     kind: "rate",
     better: "higher",
-    about: (t) =>
-      `Scheduled trips seen running in the real-time feed: reported in at least ${t.min_reports} different minutes while moving along the route.`,
+    about: "Scheduled trips seen running in the live feed.",
+    more: (t) => [
+      {
+        q: "What counts as seen?",
+        a: `The vehicle reported its position in at least ${t.min_reports} different minutes and moved along the route.`,
+      },
+    ],
   },
   {
     id: "canceled_then_ran",
@@ -109,8 +144,10 @@ export const METRICS: readonly MetricDef[] = [
     source: "trip_detail",
     kind: "count",
     better: "lower",
-    about:
-      "Trips the feed showed as canceled at some point that ran anyway. They count as normal trips everywhere else; this is context for riders who saw the cancellation.",
+    about: "Trips the live feed showed as canceled at some point, but that ran anyway.",
+    more: () => [
+      { q: "How are they counted?", a: "As normal trips. They're shown here because riders who saw the cancellation may have given up on them." },
+    ],
   },
   {
     id: "on_time_rate",
@@ -121,7 +158,8 @@ export const METRICS: readonly MetricDef[] = [
     better: "higher",
     busOnly: true,
     about: (t) =>
-      `The share of stop checks where the bus left between ${minutes(t.on_time_early_s)} early and ${minutes(t.on_time_late_s)} late (at its last stop, arriving early is on time). A bus is checked at each timed stop it passes, so this counts stop checks, not trips. Buses only.`,
+      `Stop checks where the bus left no more than ${minutes(t.on_time_early_s)} early or ${minutes(t.on_time_late_s)} late. Buses only.`,
+    more: onTimeParts,
   },
   {
     id: "late_rate",
@@ -131,7 +169,8 @@ export const METRICS: readonly MetricDef[] = [
     kind: "rate",
     better: "lower",
     busOnly: true,
-    about: (t) => `Stop checks where the bus left more than ${minutes(t.on_time_late_s)} after the schedule. Buses only.`,
+    about: (t) => `Stop checks where the bus was more than ${minutes(t.on_time_late_s)} late. Buses only.`,
+    more: onTimeParts,
   },
   {
     id: "early_rate",
@@ -141,8 +180,8 @@ export const METRICS: readonly MetricDef[] = [
     kind: "rate",
     better: "lower",
     busOnly: true,
-    about: (t) =>
-      `Stop checks where the bus left more than ${minutes(t.on_time_early_s)} before the schedule. A bus that leaves early can be missed by riders who arrive on time. Buses only.`,
+    about: (t) => `Stop checks where the bus left more than ${minutes(t.on_time_early_s)} early. Buses only.`,
+    more: () => [{ q: "Why does early matter?", a: "Riders who come on time miss a bus that left early." }, ...onTimeParts()],
   },
   {
     id: "median_delay_s",
@@ -152,7 +191,8 @@ export const METRICS: readonly MetricDef[] = [
     kind: "seconds",
     better: "lower",
     busOnly: true,
-    about: "The middle delay at timed stops on a day (half the stop checks were later). One route at a time, by day.",
+    about: "The middle delay of the day: half the stop checks were later than this, half earlier.",
+    more: onTimeParts,
   },
   {
     id: "bunching_rate",
@@ -162,7 +202,8 @@ export const METRICS: readonly MetricDef[] = [
     kind: "rate",
     better: "lower",
     about: (t) =>
-      `Buses or trains arriving almost together: the second one came less than ${fraction(t.bunch_ratio)} of the scheduled time behind the first (on a route scheduled every ${EXAMPLE_MIN} minutes, under ${EXAMPLE_MIN * t.bunch_ratio} minutes apart). The wait for the one after is usually long. Frequent routes only.`,
+      `Buses or trains that came almost together: under ${fraction(t.bunch_ratio)} of the scheduled time apart. On a route scheduled every ${EXAMPLE_MIN} minutes, that's under ${EXAMPLE_MIN * t.bunch_ratio} minutes.`,
+    more: (t) => [{ q: "Why does it matter?", a: "After a bunch, the wait for the next one is usually long." }, ...headwayParts(t)],
   },
   {
     id: "gap_rate",
@@ -172,7 +213,8 @@ export const METRICS: readonly MetricDef[] = [
     kind: "rate",
     better: "lower",
     about: (t) =>
-      `Waits between one bus or train and the next more than ${times(t.gap_ratio)} as long as scheduled (on a route scheduled every ${EXAMPLE_MIN} minutes, over ${EXAMPLE_MIN * t.gap_ratio} minutes). Frequent routes only.`,
+      `Waits more than ${times(t.gap_ratio)} as long as scheduled. On a route scheduled every ${EXAMPLE_MIN} minutes, that's over ${EXAMPLE_MIN * t.gap_ratio} minutes.`,
+    more: headwayParts,
   },
   {
     id: "excess_wait_s",
@@ -181,8 +223,11 @@ export const METRICS: readonly MetricDef[] = [
     source: "headways",
     kind: "seconds",
     better: "lower",
-    about:
-      "How much longer the average rider waits than the schedule promises. Someone who shows up at a random time waits longer when vehicles bunch up and leave gaps, even if every trip runs. Frequent routes only.",
+    about: "How much longer the average rider waited than the schedule promises.",
+    more: (t) => [
+      { q: "Why would it be longer?", a: "When vehicles bunch up, gaps open behind them, so riders wait longer even if every trip runs." },
+      ...headwayParts(t),
+    ],
   },
   {
     id: "judged_share",
@@ -191,13 +236,21 @@ export const METRICS: readonly MetricDef[] = [
     source: "summary",
     kind: "rate",
     better: "higher",
-    about: (t) =>
-      `Share of tracked trips the collector had enough data to judge. Below ${pct(t.min_day_coverage, 0)}, figures for the period are marked partial.`,
+    about: "How many of the tracked trips we recorded enough data to judge.",
+    more: (t) => [
+      { q: "What lowers it?", a: `Gaps in our own recording. Below ${pct(t.min_day_coverage, 0)}, the period is marked as partial data.` },
+    ],
   },
 ];
 
 export const METRIC = Object.fromEntries(METRICS.map((m) => [m.id, m])) as Record<MetricId, MetricDef>;
 export const METRIC_IDS = METRICS.map((m) => m.id);
+
+/** Seconds after midnight to a clock time: 25200 -> "7 AM". */
+export function clock(s: number): string {
+  const h = Math.floor(s / 3600);
+  return `${h % 12 === 0 ? 12 : h % 12} ${h < 12 ? "AM" : "PM"}`;
+}
 
 function minutes(s: number): string {
   const m = s / 60;
@@ -208,9 +261,9 @@ export function aboutText(m: MetricDef, t: Thresholds): string {
   return typeof m.about === "string" ? m.about : m.about(t);
 }
 
-/** A tile's ⓘ text: the metric's about, plus why on-time checks aren't one per observed trip. */
-export function tileInfo(m: MetricDef, t: Thresholds): string {
-  return m.group === "punctuality" ? `${aboutText(m, t)} ${ON_TIME_PLAIN}` : aboutText(m, t);
+/** The questions and answers behind a metric's one-line meaning. */
+export function aboutParts(m: MetricDef, t: Thresholds): QA[] {
+  return m.more?.(t) ?? [];
 }
 
 export function formatMetric(m: MetricDef, v: number | null | undefined): string {

@@ -1,6 +1,7 @@
 // The controls every view is built from. A view's controls sit in one row above what they change, and every
 // option is either selectable or shown disabled with the reason.
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
+import { useDismiss, useFit } from "./Popover";
 
 export interface Option<T extends string> {
   value: T;
@@ -15,10 +16,12 @@ export function Segmented<T extends string>(props: {
   value: T;
   options: Option<T>[];
   onChange: (v: T) => void;
+  /** The label is already shown by the control around it. */
+  hideLabel?: boolean;
 }) {
   return (
     <div className="control">
-      <span className="control-label">{props.label}</span>
+      {!props.hideLabel && <span className="control-label">{props.label}</span>}
       <div className="segmented" role="group" aria-label={props.label}>
         {props.options.map((o) => (
           <button
@@ -37,55 +40,59 @@ export function Segmented<T extends string>(props: {
   );
 }
 
-/** A labeled dropdown for longer lists; disabled options carry their reason in the label. */
-export function Select<T extends string>(props: {
-  label: string;
-  value: T;
-  options: (Option<T> | { group: string; options: Option<T>[] })[];
-  onChange: (v: T) => void;
-}) {
-  const id = useId();
-  const render = (o: Option<T>) => (
-    <option key={o.value} value={o.value} disabled={o.disabled !== undefined}>
-      {o.disabled ? `${o.label} (${o.disabled})` : o.label}
-    </option>
-  );
-  return (
-    <div className="control">
-      <label className="control-label" htmlFor={id}>
-        {props.label}
-      </label>
-      <select id={id} value={props.value} onChange={(e) => props.onChange(e.target.value as T)}>
-        {props.options.map((o) =>
-          "group" in o ? (
-            <optgroup key={o.group} label={o.group}>
-              {o.options.map(render)}
-            </optgroup>
-          ) : (
-            render(o)
-          ),
-        )}
-      </select>
-    </div>
-  );
-}
-
 /** One row of controls above the content they scope. */
 export function ControlBar(props: { children: ReactNode }) {
   return <div className="control-bar">{props.children}</div>;
 }
 
-/** An ⓘ marker that opens a short explanation. Works without JavaScript state (details/summary). */
+/** An ⓘ marker that opens a short explanation. One is open at a time: any click outside closes it. */
 export function Info(props: { children: ReactNode; label?: string }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLSpanElement>(null);
+  const id = useId();
+  useDismiss(open, root, (escaped) => {
+    setOpen(false);
+    if (escaped) button.current?.focus();
+  });
+  const shift = useFit(open, pop);
   return (
-    <details className="info">
-      <summary aria-label={props.label ?? "What does this mean?"}>
+    <span className="info" ref={root}>
+      <button
+        ref={button}
+        type="button"
+        aria-label={props.label ?? "What does this mean?"}
+        aria-expanded={open}
+        aria-controls={id}
+        onClick={() => setOpen(!open)}
+      >
         <span aria-hidden="true">i</span>
-      </summary>
-      <div className="info-pop" role="note">
+      </button>
+      <span id={id} className="info-pop" role="note" ref={pop} hidden={!open} style={{ transform: `translateX(${shift}px)` }}>
         {props.children}
-      </div>
-    </details>
+      </span>
+    </span>
+  );
+}
+
+export interface QA {
+  q: string;
+  a: string;
+}
+
+/** An explanation in small parts: what it means, then one short answer per question. */
+export function Explain(props: { lead?: ReactNode; parts?: QA[] }) {
+  return (
+    <span className="explain">
+      {props.lead !== undefined && <span className="explain-lead">{props.lead}</span>}
+      {props.parts?.map((p) => (
+        <span className="explain-part" key={p.q}>
+          <strong>{p.q}</strong>
+          <span>{p.a}</span>
+        </span>
+      ))}
+    </span>
   );
 }
 

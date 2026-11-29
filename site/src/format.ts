@@ -1,6 +1,7 @@
 import type { Mode } from "./types";
 
 export const SITE_NAME = "Miami Transit Record";
+export const REPO_URL = "https://github.com/AlejandroGA-GHUB/miami-transit-reliability";
 const DASH = "–";
 
 export const MODE_LABEL: Record<Mode, string> = {
@@ -13,11 +14,9 @@ export const MODE_LABEL: Record<Mode, string> = {
 /** Notes shown on a route's own page, for routes that are exceptions to how their mode is described. */
 export const ROUTE_NOTES: Record<string, string> = {
   CGABLE:
-    "The Coral Gables Trolley is run by the City of Coral Gables, not Miami-Dade County. It's the only city-run " +
-    "route the real-time feed carries, and as a bus route it counts in the Metrobus figures (about 4% of weekday " +
-    "bus trips). Days it doesn't run but the county's schedule lists it anyway, such as Thanksgiving, are left out. " +
-    "Its schedule sets times only at the two ends of each trip, and first stops aren't judged, so its on-time " +
-    "figure comes only from arrivals at the last stop.",
+    "This trolley is run by the City of Coral Gables, not Miami-Dade County. It's the only city-run route in the " +
+    "live feed, and it counts in the Metrobus figures (about 4% of weekday bus trips). Its schedule has timed stops " +
+    "only at the two ends of each trip, so on time comes only from arrivals at the last stop.",
 };
 
 /** 0.0669 -> "6.7%"; null -> "–". */
@@ -73,6 +72,16 @@ export function dateLabel(d: string, withYear = false): string {
 /** "2026-11-18" -> "Nov 18". */
 export function shortDate(d: string): string {
   return parseDate(d).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+}
+
+/** "2026-11-18" -> "November 2026". */
+export function monthLabel(d: string): string {
+  return parseDate(d).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
+}
+
+/** 0 = Sunday. */
+export function weekday(d: string): number {
+  return parseDate(d).getUTCDay();
 }
 
 export function rangeLabel(start: string, end: string): string {

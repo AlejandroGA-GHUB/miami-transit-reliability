@@ -1,10 +1,15 @@
 // Every route in one sortable table, filtered by mode, name or frequency. Each row opens the route's page.
-import { ControlBar, Info, Segmented, type Option } from "../components/controls";
-import { DataTable, WarningBadge, WINDOW_KEYS, WINDOW_LABEL, type Column, type SortState } from "../components/ui";
+import { useState } from "react";
+import { ControlBar, Explain, Info, Segmented, type Option } from "../components/controls";
+import { PeriodPicker } from "../components/DayPicker";
+import { DataTable, WarningBadge, WINDOW_KEYS, type Column, type SortState } from "../components/ui";
+import { excludedRoutes, matchesExcluded, type ExcludedRoute } from "../excluded";
+import { periodDates, sumHeadways } from "../explore";
 import { compareRouteKeys, count, MODE_LABEL, pct, plural, rangeLabel } from "../format";
 import { pick, routeHref, type Query } from "../router";
-import type { Frequent, Mode, Overview, Summary, SiteIndex, WindowKey } from "../types";
-import { NO_ON_TIME_PLAIN } from "../metrics";
+import { clock } from "../metrics";
+import { readPeriod, windowOf } from "../period";
+import type { Frequent, Mode, Overview, Summary, SiteIndex } from "../types";
 import { measuresOnTime, routeMap } from "./common";
 
 type ModeFilter = "all" | Mode;
@@ -36,7 +41,7 @@ export function RoutesView(props: {
   const { index, overview } = props;
   const query = props.query ?? {};
   const setQuery = props.setQuery ?? (() => undefined);
-  const win = pick<WindowKey>(query, "period", WINDOW_KEYS, "7d");
+  const win = readPeriod(query, index, WINDOW_KEYS, "7d");
   const mode = pick<ModeFilter>(query, "mode", MODE_FILTERS.map((m) => m.value), "all");
   const onlyFrequent = query.frequent === "1";
   const search = (query.q ?? "").trim().toLowerCase();
@@ -44,16 +49,16 @@ export function RoutesView(props: {
   const set = (patch: Query) =>
     setQuery({ period: win, mode, frequent: onlyFrequent ? "1" : "", q: query.q ?? "", sort: sort.key, dir: sort.dir, ...patch });
 
-  const w = overview.windows[win];
+  const w = windowOf(overview, win);
   const refs = routeMap(index);
+  // Frequent in this period: a direction was scheduled often enough on at least one of its dates.
+  const dates = periodDates(index, win);
   const freq = new Map<string, { headways: number; bunched: number; gaps: number }>();
   for (const rd of props.frequent?.route_directions ?? []) {
+    if (!rd.daily.some((d) => dates.includes(d.service_date))) continue;
     const f = freq.get(rd.key) ?? { headways: 0, bunched: 0, gaps: 0 };
-    freq.set(rd.key, {
-      headways: f.headways + rd.window_7d.headways,
-      bunched: f.bunched + rd.window_7d.bunched,
-      gaps: f.gaps + rd.window_7d.gaps,
-    });
+    const h = sumHeadways(rd.daily, dates);
+    freq.set(rd.key, { headways: f.headways + h.headways, bunched: f.bunched + h.bunched, gaps: f.gaps + h.gaps });
   }
   const rows: Row[] = w.routes
     .map((r) => {
@@ -123,8 +128,8 @@ export function RoutesView(props: {
     },
     ...(onlyFrequent
       ? ([
-          { label: "Bunched (7 days)", num: true, sortKey: "bunching", render: (r) => pct(r.bunching_rate) },
-          { label: "Long gaps (7 days)", num: true, sortKey: "gaps", render: (r) => pct(r.gap_rate) },
+          { label: "Bunched", num: true, sortKey: "bunching", render: (r) => pct(r.bunching_rate) },
+          { label: "Long gaps", num: true, sortKey: "gaps", render: (r) => pct(r.gap_rate) },
         ] as Column<Row>[])
       : []),
     {
@@ -139,15 +144,20 @@ export function RoutesView(props: {
         ),
     },
   ];
-  const untracked = index.routes.filter((r) => !r.tracked).sort((a, b) => compareRouteKeys(a.key, b.key));
+  const excluded = excludedRoutes(index.routes);
+  const excludedHits = search.length >= 2 ? excluded.filter((r) => matchesExcluded(r, search)) : [];
+  const th = index.thresholds;
 
   return (
     <>
       <div className="page-head">
         <h1>Routes</h1>
         <p className="muted">
-          Every route the real-time feed carries, {rangeLabel(w.start, w.end)} ({w.days_with_data} of {w.days_expected} days
-          with data). Select a column to sort; select a route for its own page.
+          Every route the live feed carries. Select a column to sort, or a route to open its page.
+          <br />
+          <span className="small">
+            {rangeLabel(w.start, w.end)}: {w.days_with_data} of {plural(w.days_expected, "day")} with data
+          </span>
         </p>
       </div>
       <ControlBar>
@@ -169,17 +179,37 @@ export function RoutesView(props: {
           value={onlyFrequent ? "frequent" : "all"}
           options={[
             { value: "all", label: "All" },
-            { value: "frequent", label: "Frequent only" },
+            { value: "frequent", label: `Every ${th.frequent_max_headway_s / 60} min or better` },
           ]}
           onChange={(v) => set({ frequent: v === "frequent" ? "1" : "" })}
         />
-        <Segmented
-          label="Period"
-          value={win}
-          options={WINDOW_KEYS.map((k) => ({ value: k, label: WINDOW_LABEL[k] }))}
-          onChange={(v) => set({ period: v })}
-        />
+        <PeriodPicker value={win} presets={WINDOW_KEYS} dates={index.dates} onChange={(v) => set({ period: v })} />
       </ControlBar>
+      {onlyFrequent && (
+        <p className="small callout frequent-note">
+          <strong>Routes that come often enough to just show up.</strong> Here the wait for the next one matters more than the
+          timetable, so the table adds how often they came bunched together or after a long gap.
+          <Info label="Which routes are listed?">
+            <Explain
+              lead={`Routes scheduled every ${th.frequent_max_headway_s / 60} minutes or less, in at least one direction, between ${clock(th.frequent_window_start_s)} and ${clock(th.frequent_window_end_s)}.`}
+              parts={[
+                {
+                  q: "Why isn't a frequent route here?",
+                  a: "The wait is measured at timed stops along the way. A few frequent routes, such as 601, 602 and the Coral Gables Trolley, have timed stops only at their two ends, so it can't be measured.",
+                },
+                { q: "Why is a figure blank?", a: "Too few of the route's vehicles were in the live feed on those days to measure the wait fairly." },
+              ]}
+            />
+          </Info>
+        </p>
+      )}
+      {excludedHits.length > 0 && (
+        <p className="notice">
+          <strong>Not measured:</strong> {excludedHits.slice(0, 5).map((r) => excludedLabel(r)).join(", ")}
+          {excludedHits.length > 5 && ` and ${excludedHits.length - 5} more`}. The live feed doesn't carry{" "}
+          {excludedHits.length === 1 ? "this route" : "these routes"}. See the list below.
+        </p>
+      )}
       <div className="card">
         <DataTable
           caption={plural(rows.length, "route")}
@@ -195,27 +225,73 @@ export function RoutesView(props: {
           }
           empty="No route matches."
         />
-        <p className="muted small">
-          On time is measured for buses only, so Metrorail and Metromover show n/a. {NO_ON_TIME_PLAIN} Their headway figures
-          are on each route's page. "–" means too few trips or timepoints to compute a rate.
-          {onlyFrequent &&
-            ` Frequent routes are scheduled every ${index.thresholds.frequent_max_headway_s / 60} minutes or better; bunching and gaps cover the last 7 days.`}
+        <p className="muted small footnote">
+          <strong>n/a</strong>: trains aren't judged on time; see the waits on their route pages. <strong>–</strong>: too few trips or
+          stop checks for a rate.
         </p>
       </div>
-      <details className="card disclosure">
-        <summary>
-          <h2>Not in the real-time feed ({untracked.length})</h2>
-        </summary>
-        <p className="muted small">
-          These routes are in the county's schedule but the real-time feed doesn't carry them (mostly city-run trolleys and
-          circulators), so they can't be measured here.
-          <Info>
-            The list follows Swiftly's route list and the feed itself: a route that starts reporting reliably joins
-            automatically.
-          </Info>
-        </p>
-        <p>{untracked.map((r) => (r.long_name ? `${r.key} (${r.long_name})` : r.key)).join(", ") || "None."}</p>
-      </details>
+      <ExcludedList routes={excluded} open={excludedHits.length > 0} search={excludedHits.length > 0 ? (query.q ?? "") : ""} />
     </>
+  );
+}
+
+function excludedLabel(r: ExcludedRoute): string {
+  return r.name ? `${r.key} (${r.city}, ${r.name})` : `${r.key} (${r.city})`;
+}
+
+/** Routes the live feed doesn't carry, by city, with their own search. */
+export function ExcludedList(props: { routes: ExcludedRoute[]; open?: boolean; search?: string }) {
+  const [typed, setTyped] = useState("");
+  const search = typed || props.search || "";
+  const shown = props.routes.filter((r) => matchesExcluded(r, search));
+  const cities = [...new Set(shown.map((r) => r.city))];
+  return (
+    <details className="card disclosure" open={props.open || undefined}>
+      <summary>
+        <h2>Routes we can't measure ({props.routes.length})</h2>
+      </summary>
+      <p className="muted small">
+        These are in the county's schedule, but the live feed doesn't carry them. Most are run by cities, such as trolleys.
+        <Info>
+          <Explain
+            lead="A route can only be measured if its vehicles report their location to the live feed."
+            parts={[{ q: "Can a route be added?", a: "Yes, automatically, once it reports reliably for a few days in a row." }]}
+          />
+        </Info>
+      </p>
+      <div className="control excluded-search">
+        <label className="control-label" htmlFor="excluded-search">
+          Is my route here?
+        </label>
+        <input
+          id="excluded-search"
+          type="search"
+          placeholder="Route, name or city"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+        />
+      </div>
+      {shown.length === 0 ? (
+        <p className="empty">No route here matches "{search}". If it's a Miami-Dade route, look for it in the table above.</p>
+      ) : (
+        <div className="city-grid">
+          {cities.map((city) => (
+            <section key={city} className="city">
+              <h3>{city}</h3>
+              <ul>
+                {shown
+                  .filter((r) => r.city === city)
+                  .map((r) => (
+                    <li key={r.key}>
+                      <code>{r.key}</code>
+                      <span>{r.name || "No name in the schedule"}</span>
+                    </li>
+                  ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+    </details>
   );
 }

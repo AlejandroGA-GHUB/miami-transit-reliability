@@ -11,6 +11,9 @@ Files, under {out}/{agency}/:
                      and trip detail per window (time of day, on time, cancellation notice, "canceled, then ran")
   routes/{slug}.json one route: daily series, trip detail per window (time of day, direction), a list of its
                      unobserved, canceled and canceled-then-ran trips, headways
+  days/{date}.json   one service date, shaped like overview.json's windows (every published date; trip detail only
+                     for the last 30 days)
+  days/{date}-routes.json  that date's trip detail per route (last 30 days), loaded only for a route's breakdowns
   frequent.json      frequent route-directions: daily headway, bunching, gap and excess-wait figures
   feed-health.json   per date: collector coverage, decode failures, unmatched trips, accuracy, check flags
 
@@ -39,7 +42,7 @@ from .publish import processed_key, published_dates
 from .run import run_record_path
 from .storage import Store
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 WINDOWS = {"1d": 1, "7d": 7, "30d": 30}
 TRIP_DETAIL_DAYS = 30  # trip detail (time of day, direction, cancellation notice) and trip lists cover this many days
 RANK_MIN_JUDGED = 20  # routes with fewer judged trips in a window aren't ranked best/worst
@@ -267,6 +270,58 @@ def trip_detail(trips: pl.DataFrame, min_timepoints: int, *, directions: bool) -
     return out
 
 
+def _by_date(df: pl.DataFrame) -> dict[str, pl.DataFrame]:
+    return {str(d): g for (d,), g in df.group_by("service_date", maintain_order=True)}
+
+
+def _by_date_and_key(df: pl.DataFrame) -> dict[tuple[str, str], pl.DataFrame]:
+    return {(str(d), k): g for (d, k), g in df.group_by("service_date", "key", maintain_order=True)}
+
+
+def day_files(m: pl.DataFrame, trips: pl.DataFrame, min_timepoints: int) -> dict[str, dict]:
+    """One file per service date, so the site can show any single day: the same summaries as a window's, and the
+    trip detail of the dates `trips` covers (per route in a second file)."""
+    drop = ("service_date",)
+    is_agg = pl.col("route_id").is_in([SYSTEM, *MODES])
+    modes = _by_date(summarize_metrics(m.filter(is_agg), ["service_date", "key"], min_timepoints))
+    routes = _by_date(summarize_metrics(m.filter(~is_agg), ["service_date", "key"], min_timepoints))
+    files: dict[str, dict] = {}
+    for d, g in modes.items():
+        per_route = routes[d].filter(pl.col("scheduled") > pl.col("not_tracked")) if d in routes else g.clear()
+        files[f"days/{d}.json"] = {
+            "service_date": d,
+            "window": {
+                "start": d,
+                "end": d,
+                "days_expected": 1,
+                "days_with_data": 1,
+                "modes": {r["key"]: r for r in _records(g, drop)},
+                "routes": _records(per_route, drop),
+            },
+            "trip_detail": {},
+        }
+    tracked = trips.filter(pl.col("status") != "not_tracked")  # as daily_metrics' aggregate rows
+    for agg_key, types in AGGREGATE_ROUTE_TYPES.items():
+        sel = tracked if types is None else tracked.filter(pl.col("route_type").is_in(types))
+        bands = _by_date(summarize_trip_detail(sel, ["service_date", "band"], min_timepoints))
+        for d, g in _by_date(summarize_trip_detail(sel, ["service_date"], min_timepoints)).items():
+            files[f"days/{d}.json"]["trip_detail"][agg_key] = {
+                "totals": _records(g, drop)[0],
+                "time_of_day": _bands(bands[d].drop("service_date")),
+            }
+    by_key = ("service_date", "key")
+    bands = _by_date_and_key(summarize_trip_detail(tracked, [*by_key, "band"], min_timepoints))
+    directions = _by_date_and_key(summarize_trip_detail(tracked, [*by_key, "direction_id"], min_timepoints))
+    for (d, k), g in _by_date_and_key(summarize_trip_detail(tracked, [*by_key], min_timepoints)).items():
+        f = files.setdefault(f"days/{d}-routes.json", {"service_date": d, "routes": {}})
+        f["routes"][k] = {
+            "totals": _records(g, by_key)[0],
+            "time_of_day": _bands(bands[d, k].drop(by_key)),
+            "directions": _records(directions[d, k], by_key),
+        }
+    return files
+
+
 def under_review(day: pl.DataFrame, routes: list[str]) -> dict | None:
     """The latest day's tracked routes with no observed trips, which wait for the owner's review while counted as
     unobserved, and the system's unobserved rate without them, so a feed gap can't pass for missing service."""
@@ -447,7 +502,9 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
     health = []
     for d in p.dates:
         run = p.runs[d]
-        system = m.filter((pl.col("service_date") == date.fromisoformat(d)) & (pl.col("route_id") == SYSTEM))
+        day = m.filter(pl.col("service_date") == date.fromisoformat(d))
+        system = day.filter(pl.col("route_id") == SYSTEM)
+        key_of = dict(day.select("route_id", "key").iter_rows())  # the checks name routes by the schedule's internal ID
         collector = {
             feed: {**c, "coverage": c["captured"] / c["expected"] if c["expected"] else None}
             for feed, c in sorted((run.get("collector") or {}).items())
@@ -460,7 +517,10 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
                 "decode_failures": len(run.get("decode_failures", [])),
                 "unmatched_trip_ids": run.get("unmatched_trip_ids"),
                 "routes_needing_review": run.get("routes_needing_review", []),
-                "flags": (run.get("checks") or {}).get("flags", []),
+                "flags": [
+                    {**f, "key": key_of.get(f["route_id"], f["route_id"])}
+                    for f in (run.get("checks") or {}).get("flags", [])
+                ],
                 "alerts": run.get("alerts", []),
                 "accuracy": run.get("accuracy"),
                 "schedule_sha256": run.get("schedule", {}).get("sha256"),
@@ -488,6 +548,7 @@ def build_site_data(p: Processed, tz: ZoneInfo) -> dict[str, dict]:
         "overview.json": overview,
         "frequent.json": {"latest_date": end, "route_directions": frequent},
         "feed-health.json": {"daily": health},
+        **day_files(m, trips, min_tp),
         **route_files,
     }
     return {k: _clean(v) for k, v in files.items()}

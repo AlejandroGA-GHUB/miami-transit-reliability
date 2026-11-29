@@ -1,13 +1,15 @@
 // The light page: one mode at a time, four headline figures, and one trend chart that follows the selected
 // figure. Everything else lives in Explore, Routes and the route pages.
-import { ControlBar, Info, Panel, Segmented, Tile, ViewSwitch, type Option, type View } from "../components/controls";
-import { MetricDescription, MetricResult } from "../components/MetricResult";
-import { MeterList, WINDOW_KEYS, WINDOW_LABEL } from "../components/ui";
+import { ControlBar, Explain, Info, Panel, Segmented, Tile, ViewSwitch, type Option, type View } from "../components/controls";
+import { PeriodPicker } from "../components/DayPicker";
+import { MetricDescription, MetricInfo, MetricResult } from "../components/MetricResult";
+import { MeterList, WINDOW_KEYS } from "../components/ui";
 import { buildResult } from "../explore";
 import { count, dateLabel, pct, plural, rangeLabel } from "../format";
-import { basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, tileInfo, type MetricId } from "../metrics";
+import { basisOf, formatMetric, METRIC, NO_ON_TIME_MORE, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, type MetricId } from "../metrics";
+import { isDay, periodLabel, readPeriod, windowOf } from "../period";
 import { href, pick, routeHref, type Query } from "../router";
-import type { AggregateKey, Overview, SiteIndex, TripDetailSummary, UnderReview, WindowKey } from "../types";
+import type { AggregateKey, DayKey, Overview, SiteIndex, TripDetailSummary, UnderReview, WindowKey } from "../types";
 import { CoverageBadge, routeMap, routeTitle } from "./common";
 import { exploreQuery } from "./Explore";
 
@@ -39,14 +41,14 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; quer
   const query = props.query ?? {};
   const setQuery = props.setQuery ?? (() => undefined);
   const mode = pick(query, "mode", MODES.map((m) => m.value), "ALL_BUS");
-  const win = pick<WindowKey>(query, "period", WINDOW_KEYS, "7d");
+  const win = readPeriod(query, index, WINDOW_KEYS, "7d");
   const busOnly = mode === "ALL_RAIL" || mode === "ALL_MOVER";
   let metric = pick<MetricId>(query, "metric", TILE_METRICS, "unobserved_rate");
   if (busOnly && METRIC[metric].busOnly) metric = "unobserved_rate";
   const view: View = query.view === "table" ? "table" : "chart";
   const set = (patch: Query) => setQuery({ mode, period: win, metric, view, ...patch });
 
-  const w = overview.windows[win];
+  const w = windowOf(overview, win);
   const summary = w.modes[mode];
   const detail = overview.trip_detail[win]?.[mode]?.totals;
   const m = METRIC[metric];
@@ -68,19 +70,14 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; quer
 
       <ControlBar>
         <Segmented label="Mode" value={mode} options={MODES} onChange={(v) => set({ mode: v })} />
-        <Segmented
-          label="Period"
-          value={win}
-          options={WINDOW_KEYS.map((k) => ({ value: k, label: WINDOW_LABEL[k] }))}
-          onChange={(v) => set({ period: v })}
-        />
+        <PeriodPicker value={win} presets={WINDOW_KEYS} dates={index.dates} onChange={(v) => set({ period: v })} />
       </ControlBar>
 
       <div className="status-strip">
         <span className="muted small">{rangeLabel(w.start, w.end)}</span>
         <CoverageBadge summary={summary} index={index} daysWithData={w.days_with_data} daysExpected={w.days_expected} />
       </div>
-      {overview.under_review && <UnderReviewNotice review={overview.under_review} />}
+      {overview.under_review && w.end === overview.latest_date && <UnderReviewNotice review={overview.under_review} />}
 
       <div className="tiles">
         {TILE_METRICS.map((id) => {
@@ -92,7 +89,13 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; quer
               value={formatMetric(t, summary?.[id as keyof typeof summary] as number | null | undefined)}
               detail={basisOf(t, summary) ?? "No data in this period"}
               disabled={busOnly && t.busOnly ? NO_ON_TIME_SHORT : undefined}
-              info={busOnly && t.busOnly ? NO_ON_TIME_PLAIN : tileInfo(t, index.thresholds)}
+              info={
+                busOnly && t.busOnly ? (
+                  <Explain lead={NO_ON_TIME_PLAIN} parts={NO_ON_TIME_MORE} />
+                ) : (
+                  <MetricInfo metric={t} thresholds={index.thresholds} />
+                )
+              }
               selected={id === metric}
               onSelect={() => set({ metric: id })}
             />
@@ -114,7 +117,7 @@ export function OverviewView(props: { index: SiteIndex; overview: Overview; quer
       </Panel>
 
       <section className="grid two">
-        <CancellationPanel detail={detail} periodLabel={WINDOW_LABEL[win].toLowerCase()} days={overview.trip_detail_days} />
+        <CancellationPanel detail={detail} periodLabel={isDay(win) ? periodLabel(win) : periodLabel(win).toLowerCase()} days={overview.trip_detail_days} />
         <WatchList overview={overview} index={index} win={win} mode={mode} />
       </section>
     </>
@@ -136,9 +139,19 @@ export function CancellationPanel(props: { detail: TripDetailSummary | undefined
   return (
     <Panel
       title="Cancellations"
-      info={`When the feed first showed each canceled trip as canceled, compared with its scheduled start. Covers the last ${props.days} days at most.`}
+      info={
+        <Explain
+          lead="How much warning riders got before a canceled trip."
+          parts={[
+            { q: "How is it measured?", a: "From when the live feed first showed the trip as canceled to its scheduled start." },
+            { q: "How far back?", a: `The last ${props.days} days at most.` },
+          ]}
+        />
+      }
     >
-      {!d || d.canceled === 0 ? (
+      {!d ? (
+        <p className="empty">No cancellation details for this period.</p>
+      ) : d.canceled === 0 ? (
         <p className="empty">No canceled trips in this period.</p>
       ) : (
         <>
@@ -157,8 +170,10 @@ export function CancellationPanel(props: { detail: TripDetailSummary | undefined
           <strong>{plural(d.canceled_then_ran, "more trip")}</strong> {d.canceled_then_ran === 1 ? "was" : "were"} shown as
           canceled in the feed but ran anyway. {d.canceled_then_ran === 1 ? "It counts as a normal trip." : "They count as normal trips."}
           <Info>
-            A rider who checked an app while the cancellation showed would have expected no bus. These trips appear in each
-            route's trip list.
+            <Explain
+              lead="A rider who checked an app at the wrong moment would have expected no bus."
+              parts={[{ q: "Where are they?", a: "In each route's trip list." }]}
+            />
           </Info>
         </p>
       )}
@@ -166,12 +181,12 @@ export function CancellationPanel(props: { detail: TripDetailSummary | undefined
   );
 }
 
-function WatchList(props: { overview: Overview; index: SiteIndex; win: WindowKey; mode: AggregateKey }) {
+function WatchList(props: { overview: Overview; index: SiteIndex; win: WindowKey | DayKey; mode: AggregateKey }) {
   const { overview, index, win, mode } = props;
   const routes = routeMap(index);
   const want = { ALL_BUS: "bus", ALL_RAIL: "rail", ALL_MOVER: "mover", ALL: undefined }[mode];
-  const ranked = overview.windows[win].routes
-    .filter((r) => (want === undefined || routes.get(r.key)?.mode === want) && r.judged >= overview.rank_min_judged)
+  const ranked = windowOf(overview, win)
+    .routes.filter((r) => (want === undefined || routes.get(r.key)?.mode === want) && r.judged >= overview.rank_min_judged)
     .filter((r) => r.unobserved_rate !== null)
     .sort((a, b) => (b.unobserved_rate ?? 0) - (a.unobserved_rate ?? 0) || a.key.localeCompare(b.key))
     .slice(0, WATCH);
@@ -181,7 +196,7 @@ function WatchList(props: { overview: Overview; index: SiteIndex; win: WindowKey
         label="Routes with the highest unobserved rate"
         rows={ranked.map((r) => ({
           id: r.key,
-          name: <a href={routeHref(r.key)}>{routeTitle(routes.get(r.key), r.key)}</a>,
+          name: <a href={routeHref(r.key, { period: win })}>{routeTitle(routes.get(r.key), r.key)}</a>,
           value: r.unobserved_rate,
           figure: pct(r.unobserved_rate),
           sub: `${count(r.unobserved)} of ${count(r.judged)}`,
@@ -189,7 +204,7 @@ function WatchList(props: { overview: Overview; index: SiteIndex; win: WindowKey
         empty="No route has enough judged trips yet."
       />
       <p className="small panel-links">
-        <a href={href("explore", { metric: "unobserved_rate", scope: mode, period: win === "1d" ? "1d" : win, by: "ranking" })}>
+        <a href={href("explore", { metric: "unobserved_rate", scope: mode, period: win, by: "ranking" })}>
           Rank every route
         </a>
         {" · "}

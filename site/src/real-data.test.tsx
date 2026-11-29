@@ -12,7 +12,8 @@ import { OverviewView } from "./pages/Overview";
 import { QualityView } from "./pages/Quality";
 import { RouteView } from "./pages/Route";
 import { RoutesView } from "./pages/Routes";
-import type { FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
+import { routeWithDay, withDay } from "./period";
+import type { DayFile, DayRoutes, FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
 
 const base = new URL("../public/data/miami/", import.meta.url);
 const present = existsSync(new URL("index.json", base));
@@ -36,6 +37,45 @@ describe.skipIf(!present)("real site data", () => {
       <MethodologyView index={index} />,
     ];
     for (const page of pages) expect(renderToStaticMarkup(page)).not.toMatch(BAD);
+  });
+
+  it("renders every published day cleanly", { timeout: 120_000 }, () => {
+    const index = read<SiteIndex>("index.json");
+    const overview = read<Overview>("overview.json");
+    const frequent = read<Frequent>("frequent.json");
+    const keys = index.routes.filter((r) => r.tracked).map((r) => r.key).slice(0, 2);
+    for (const date of index.dates) {
+      const day = read<DayFile>(`days/${date}.json`);
+      const period = day.service_date;
+      const o = withDay(overview, day);
+      const detail = index.dates.slice(-index.trip_detail_days).includes(date) ? read<DayRoutes>(`days/${date}-routes.json`) : null;
+      const files = Object.fromEntries(
+        keys.map((k) => [k, routeWithDay(read<RouteDetail>(index.routes.find((r) => r.key === k)!.file), period, detail)]),
+      );
+      const pages = [
+        ...["ALL", "ALL_BUS", "ALL_RAIL", "ALL_MOVER"].map((mode) => <OverviewView index={index} overview={o} query={{ period, mode }} />),
+        <RoutesView index={index} overview={o} frequent={frequent} query={{ period, frequent: "1" }} />,
+        <RoutesView index={index} overview={o} query={{ period }} />,
+        ...Object.values(files).flatMap((r) =>
+          ["summary", "trips", "ontime", "headways", "list"].map((tab) => <RouteView index={index} route={r} query={{ tab, period }} />),
+        ),
+        ...METRIC_IDS.flatMap((metric) =>
+          SCOPES.flatMap((scope) =>
+            BYS.map((by) => (
+              <ExploreView
+                index={index}
+                overview={o}
+                frequent={frequent}
+                routeFiles={files}
+                query={{ metric, scope, by, period, r1: keys[0] ?? "", r2: keys[1] ?? "" }}
+                setQuery={noop}
+              />
+            )),
+          ),
+        ),
+      ];
+      for (const page of pages) expect(renderToStaticMarkup(page), date).not.toMatch(BAD);
+    }
   });
 
   it("renders every Explore combination cleanly", () => {

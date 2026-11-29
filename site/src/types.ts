@@ -3,6 +3,10 @@
 
 export type Mode = "bus" | "rail" | "mover" | "other";
 export type WindowKey = "1d" | "7d" | "30d";
+/** One service date, "2026-11-27". */
+export type DayKey = `${number}-${number}-${number}`;
+/** Preset windows, plus the date the reader picked once its file is loaded (period.ts). */
+export type ByPeriod<T> = Record<WindowKey, T> & { [date: DayKey]: T | undefined };
 export type AggregateKey = "ALL" | "ALL_BUS" | "ALL_RAIL" | "ALL_MOVER";
 
 /** Trip-status counts with rates recomputed from them. Rates are null when nothing could be judged. */
@@ -132,11 +136,24 @@ export interface Overview {
   rank_min_judged: number;
   /** Service dates the trip detail covers (at most index.trip_detail_days). */
   trip_detail_days: number;
-  trip_detail: Record<WindowKey, Partial<Record<AggregateKey, TripDetail>>>;
+  trip_detail: ByPeriod<Partial<Record<AggregateKey, TripDetail>>>;
   /** Latest day's tracked routes with no observed trips, counted as unobserved until reviewed. */
   under_review?: UnderReview | null;
-  windows: Record<WindowKey, WindowOverview>;
+  windows: ByPeriod<WindowOverview>;
   daily: { service_date: string; modes: Partial<Record<AggregateKey, Summary>> }[];
+}
+
+/** days/{date}.json: one service date, shaped like a window. */
+export interface DayFile {
+  service_date: DayKey;
+  window: WindowOverview;
+  trip_detail: Partial<Record<AggregateKey, TripDetail>>;
+}
+
+/** days/{date}-routes.json: that date's trip detail per route (last 30 days). */
+export interface DayRoutes {
+  service_date: DayKey;
+  routes: Record<string, TripDetail>;
 }
 
 export interface HeadwayDay {
@@ -162,9 +179,9 @@ export interface RouteDetail {
   route_type: string | null;
   tracked: boolean;
   daily: (Summary & { service_date: string; median_delay_s: number | null; p90_delay_s: number | null })[];
-  windows: Record<WindowKey, Summary | null>;
+  windows: ByPeriod<Summary | null>;
   trip_detail_days: number;
-  trip_detail: Record<WindowKey, TripDetail | null>;
+  trip_detail: ByPeriod<TripDetail | null>;
   /** Unobserved, canceled, and canceled-then-ran trips of the last trip_detail_days dates. */
   trip_list: TripListEntry[];
   headways: HeadwayDay[];
@@ -228,7 +245,8 @@ export interface FeedHealth {
     decode_failures: number;
     unmatched_trip_ids: number | null;
     routes_needing_review: string[];
-    flags: { check: string; route_id: string; previous: number; previous_date?: string | null; today: number }[];
+    /** `key` is the route riders know; `route_id` is the schedule's internal ID. */
+    flags: { check: string; route_id: string; key: string; previous: number; previous_date?: string | null; today: number }[];
     alerts?: PipelineAlert[];
     accuracy: { source: string; leave_one_out: AccuracyStat; stopped_at_events: AccuracyStat } | null;
     schedule_sha256: string | null;

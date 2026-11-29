@@ -2,29 +2,31 @@
 // data into one of these two forms; this component owns formatting, empty states and the chart/table choice.
 import type { ReactNode } from "react";
 import { dateLabel } from "../format";
-import { aboutText, axisFormat, formatMetric, HEADWAY_PLAIN, ON_TIME_PLAIN, type MetricDef } from "../metrics";
+import { aboutParts, aboutText, axisFormat, formatMetric, type MetricDef } from "../metrics";
 import type { Thresholds } from "../types";
 import { LineChart } from "./LineChart";
 import { DataTable, MeterList } from "./ui";
-import type { View } from "./controls";
+import { Explain, type View } from "./controls";
 
-/** What the figure means, in plain sight; headway figures also say what a headway is. */
+/** What the figure means in plain sight, with the rest one click away. */
 export function MetricDescription(props: { metric: MetricDef; thresholds: Thresholds }) {
+  const parts = aboutParts(props.metric, props.thresholds);
   return (
     <>
       <p>{aboutText(props.metric, props.thresholds)}</p>
-      {props.metric.group === "punctuality" && (
-        <p className="muted">
-          <strong>Why isn't every observed trip checked?</strong> {ON_TIME_PLAIN}
-        </p>
-      )}
-      {props.metric.group === "waits" && (
-        <p className="muted">
-          <strong>What's a headway?</strong> {HEADWAY_PLAIN}
-        </p>
+      {parts.length > 0 && (
+        <details className="more">
+          <summary>More about this figure</summary>
+          <Explain parts={parts} />
+        </details>
       )}
     </>
   );
+}
+
+/** The same explanation, for a tile's ⓘ. */
+export function MetricInfo(props: { metric: MetricDef; thresholds: Thresholds }) {
+  return <Explain lead={aboutText(props.metric, props.thresholds)} parts={aboutParts(props.metric, props.thresholds)} />;
 }
 
 export interface DailySeries {

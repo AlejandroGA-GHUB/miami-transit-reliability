@@ -157,8 +157,8 @@ nav.main a[aria-current="page"] {
   color: var(--ink);
   border-bottom-color: var(--ink);
 }
-main {
-  padding: 24px 0 48px;
+main.wrap {
+  padding: 24px 16px 48px;
 }
 footer.site {
   border-top: 1px solid var(--border);
@@ -172,6 +172,10 @@ footer.site {
 .grid {
   display: grid;
   gap: 16px;
+}
+/* Cells line up: the grid's gap spaces them, not their own margins. */
+.grid > * + * {
+  margin-top: 0 !important;
 }
 .grid.two {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
@@ -457,8 +461,9 @@ code {
   text-transform: uppercase;
   color: var(--ink-2);
 }
-.control select,
-.control input[type="search"] {
+.control input[type="search"],
+.select-panel input[type="search"],
+.select-button {
   font: inherit;
   font-size: 0.9rem;
   color: var(--ink);
@@ -471,6 +476,190 @@ code {
 }
 .control input[type="search"] {
   width: 14rem;
+}
+.control input[type="search"]::placeholder,
+.select-panel input[type="search"]::placeholder {
+  color: var(--ink-2);
+}
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- Pop-ups: dropdown lists, the calendar ---- */
+.popover {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% + 4px);
+  left: 0;
+  max-width: calc(100vw - 16px);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--axis);
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+}
+.chevron {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border: solid var(--ink-2);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+[aria-expanded="true"] > .chevron {
+  transform: translateY(2px) rotate(225deg);
+}
+.select,
+.day-picker {
+  position: relative;
+}
+.select-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+.select .select-button {
+  min-width: 12rem;
+}
+.select-button:hover {
+  background: var(--wash);
+}
+.select-button[aria-expanded="true"],
+.select-button.chosen {
+  border-color: var(--ink);
+}
+.select-button.chosen {
+  font-weight: 650;
+}
+.select-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.select-panel {
+  min-width: 100%;
+  width: max-content;
+  padding: 4px;
+}
+.control .select-panel input[type="search"] {
+  width: 100%;
+  margin-bottom: 4px;
+}
+.select-panel ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.select-panel > ul {
+  max-height: min(340px, 60vh);
+  overflow-y: auto;
+  outline: none;
+}
+.select-group {
+  padding: 8px 10px 4px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.select-panel [role="option"] {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 6px 10px 6px 28px;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+.select-panel [role="option"].active {
+  background: var(--track);
+}
+.select-panel [role="option"][aria-selected="true"] {
+  font-weight: 650;
+}
+.select-panel [role="option"][aria-selected="true"]::before {
+  content: "✓";
+  position: absolute;
+  left: 10px;
+}
+.select-panel [role="option"][aria-disabled="true"] {
+  color: var(--ink-2);
+  cursor: not-allowed;
+}
+.select-panel [role="option"][aria-disabled="true"] > span {
+  opacity: 0.65;
+}
+.select-panel [role="option"] small {
+  font-size: 0.78rem;
+  font-style: italic;
+}
+.select-empty {
+  margin: 0;
+  padding: 6px 10px;
+  color: var(--ink-2);
+  font-size: 0.9rem;
+}
+.calendar {
+  padding: 10px;
+}
+.calendar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+.calendar-head button,
+.calendar td button {
+  font: inherit;
+  width: 36px;
+  height: 34px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+}
+.calendar-head button {
+  font-size: 1.2rem;
+  line-height: 1;
+}
+.calendar table {
+  width: auto;
+}
+.calendar th,
+.calendar td {
+  border: 0;
+  padding: 1px;
+  text-align: center;
+}
+.calendar th {
+  font-size: 0.75rem;
+}
+.calendar td button {
+  font-variant-numeric: tabular-nums;
+}
+.calendar button:hover:not(:disabled) {
+  background: var(--wash);
+}
+.calendar button:disabled {
+  color: var(--axis);
+  cursor: not-allowed;
+}
+.calendar td button[aria-pressed="true"],
+.calendar td button[aria-pressed="true"]:hover {
+  background: var(--ink);
+  color: var(--surface);
+  font-weight: 650;
 }
 .segmented {
   flex-wrap: wrap;
@@ -490,7 +679,7 @@ code {
 }
 
 /* ---- Info marker: a short explanation on demand ---- */
-details.info {
+.info {
   display: inline-block;
   position: relative;
   vertical-align: middle;
@@ -498,46 +687,84 @@ details.info {
   font-size: 0.85rem;
   font-weight: 400;
 }
-details.info > summary {
-  list-style: none;
-  cursor: pointer;
-  display: inline-grid;
+.info > button {
+  display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
   border-radius: 50%;
   border: 1px solid var(--axis);
+  background: transparent;
   color: var(--ink-2);
-  font-size: 0.7rem;
-  font-weight: 700;
-  font-style: italic;
-  font-family: Georgia, serif;
-  line-height: 1;
+  font: italic 700 0.75rem/1 Georgia, serif;
+  cursor: pointer;
 }
-details.info > summary::-webkit-details-marker {
-  display: none;
+.info > button:hover {
+  border-color: var(--ink);
+  color: var(--ink);
 }
-details.info[open] > summary {
+.info > button[aria-expanded="true"] {
   background: var(--ink);
   color: var(--surface);
   border-color: var(--ink);
 }
 .info-pop {
+  display: block;
   position: absolute;
   z-index: 5;
-  top: 24px;
+  top: 26px;
   left: -8px;
-  width: min(320px, 80vw);
+  width: min(330px, 88vw);
+  max-height: 70vh;
+  overflow-y: auto;
   background: var(--surface);
   color: var(--ink);
-  border: 1px solid var(--border);
+  border: 1px solid var(--axis);
   border-radius: 8px;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12);
-  padding: 10px 12px;
-  font-size: 0.85rem;
-  line-height: 1.45;
-  text-transform: none;
-  letter-spacing: normal;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.16);
+  padding: 14px 16px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+.info-pop[hidden] {
+  display: none;
+}
+
+/* An explanation: what it means, then short questions and answers with room between them */
+.explain,
+.explain-lead,
+.explain-part,
+.explain-part > * {
+  display: block;
+}
+.explain > * + * {
+  margin-top: 12px;
+}
+.explain-lead + .explain-part {
+  border-top: 1px solid var(--grid);
+  padding-top: 12px;
+}
+.explain-part > strong {
+  font-weight: 650;
+  margin-bottom: 1px;
+}
+.explain-part > span {
+  color: var(--ink-2);
+}
+details.more > summary {
+  display: inline-block;
+  color: var(--link);
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+details.more > summary:hover {
+  text-decoration: underline;
+}
+details.more > .explain {
+  margin: 8px 0 4px;
+  padding: 2px 0 2px 14px;
+  border-left: 3px solid var(--grid);
 }
 
 /* ---- Tabs ---- */
@@ -598,14 +825,10 @@ details.info[open] > summary {
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
 }
-.tile details.info {
+.tile .info {
   position: absolute;
   top: 12px;
   right: 12px;
-}
-.tile details.info .info-pop {
-  left: auto;
-  right: -8px;
 }
 
 /* ---- Panels ---- */
@@ -746,6 +969,63 @@ details.disclosure > summary h2 {
 }
 details.disclosure[open] > summary {
   margin-bottom: 8px;
+}
+
+/* ---- Routes we can't measure, by city ---- */
+.excluded-search {
+  margin-bottom: 16px;
+}
+.city-grid {
+  display: grid;
+  gap: 20px 24px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  align-items: start;
+}
+.city + .city {
+  margin-top: 0;
+}
+.city h3 {
+  margin-bottom: 4px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--grid);
+}
+.city ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.city li {
+  display: grid;
+  grid-template-columns: 5.5rem 1fr;
+  gap: 0 10px;
+  padding: 3px 0;
+  font-size: 0.9rem;
+}
+.city li code {
+  overflow-wrap: anywhere;
+}
+.city li span {
+  color: var(--ink-2);
+}
+.frequent-note {
+  margin: 0 0 16px;
+}
+
+/* ---- Header link to the code ---- */
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 4px 12px;
+  border: 1px solid var(--axis);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  text-decoration: none;
+}
+.github-link:hover {
+  background: var(--wash);
 }
 
 /* ---- Data quality ---- */

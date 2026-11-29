@@ -80,6 +80,30 @@ def test_trip_detail_agrees_with_the_daily_metrics(site) -> None:
             assert rf["trip_detail"]["30d"]["totals"]["on_time"] == rf["windows"]["30d"]["on_time"]
 
 
+def test_day_files_match_the_windows(site) -> None:
+    """A picked day shows the same figures as the window that covers only that day."""
+    o = site["overview.json"]
+    latest = site[f"days/{D1}.json"]
+    assert latest["window"] == o["windows"]["1d"] and latest["trip_detail"] == o["trip_detail"]["1d"]
+    first = site[f"days/{D}.json"]
+    assert first["window"]["modes"]["ALL"]["judged"] == 10 and first["window"]["modes"]["ALL"]["unobserved"] == 2
+    assert [r["key"] for r in first["window"]["routes"]] == ["1", "2", "3"]  # TROLLEY isn't tracked
+    per_route = site[f"days/{D1}-routes.json"]["routes"]
+    assert sorted(per_route) == ["1", "2", "3"]
+    for k, detail in per_route.items():
+        assert detail == site[f"routes/{k}.json"]["trip_detail"]["1d"]
+
+
+def test_flags_name_the_route_riders_know(published) -> None:
+    p = load_processed(published, "miami")
+    day = p.metrics.filter(p.metrics["service_date"] == D)
+    route_id = day.filter(day["key"] == "3")["route_id"][0]
+    flag = {"check": "unobserved_rate_jump", "previous": 0.1, "today": 0.4}
+    p.runs[str(D)]["checks"]["flags"] = [{**flag, "route_id": route_id}, {**flag, "route_id": "ALL_RAIL"}]
+    flags = build_site_data(p, MIAMI.timezone)["feed-health.json"]["daily"][0]["flags"]
+    assert [f["key"] for f in flags] == ["3", "ALL_RAIL"]
+
+
 def test_frequent_and_feed_health(site) -> None:
     (fd,) = site["frequent.json"]["route_directions"]
     assert (fd["key"], fd["window_7d"]["headways"], fd["window_7d"]["bunching_rate"]) == ("3", 4, 0.25)

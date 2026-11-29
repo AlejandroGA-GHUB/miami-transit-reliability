@@ -40,6 +40,13 @@ export function routeTitle(r: RouteRef | undefined, key: string): string {
   return r?.long_name ? `${key} · ${r.long_name}` : key;
 }
 
+const AGGREGATE_NAME: Record<string, string> = { ALL: "All service", ALL_BUS: "All Metrobus", ALL_RAIL: "All Metrorail", ALL_MOVER: "All Metromover" };
+
+/** "Route 95", or "All Metrorail" for a whole mode. */
+export function serviceName(key: string): string {
+  return AGGREGATE_NAME[key] ?? `Route ${key}`;
+}
+
 /** On-time is judged only for these route types (buses); other modes are reported by headways. */
 export function measuresOnTime(index: SiteIndex, routeType: string | null | undefined): boolean {
   return routeType !== null && routeType !== undefined && index.thresholds.on_time_route_types.includes(routeType);

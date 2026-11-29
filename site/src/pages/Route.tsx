@@ -1,12 +1,14 @@
 // One route, in tabs: a summary, then one view per question (did trips run, were they on time, how even were
 // the gaps), and the list of trips behind the numbers.
-import { ControlBar, Panel, Segmented, Tabs, Tile, ViewSwitch, type Option, type Tab, type View } from "../components/controls";
-import { MetricDescription, MetricResult } from "../components/MetricResult";
-import { DataTable, WarningBadge, WINDOW_LABEL } from "../components/ui";
-import { buildResult, BY_LABEL, PERIOD_LABEL, PERIODS, periodUnavailable, type By, type Period } from "../explore";
+import { ControlBar, Explain, Panel, Segmented, Tabs, Tile, ViewSwitch, type Option, type Tab, type View } from "../components/controls";
+import { PeriodPicker } from "../components/DayPicker";
+import { MetricDescription, MetricInfo, MetricResult } from "../components/MetricResult";
+import { DataTable, WarningBadge } from "../components/ui";
+import { buildResult, BY_LABEL, periodDates, periodUnavailable, type By } from "../explore";
 import { count, dateLabel, datesInWindow, directionLabel, duration, localTime, MODE_LABEL, pct, ROUTE_NOTES } from "../format";
-import { basisOf, formatMetric, METRIC, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, tileInfo, type MetricId } from "../metrics";
-import { href, pick, type Query } from "../router";
+import { basisOf, formatMetric, METRIC, NO_ON_TIME_MORE, NO_ON_TIME_PLAIN, NO_ON_TIME_SHORT, type MetricId } from "../metrics";
+import { isDay, isSingleDay, periodLabel, PERIODS, readPeriod } from "../period";
+import { href, pick, routeHref, type Query } from "../router";
 import type { RouteDetail, SiteIndex, TripKind, WindowKey } from "../types";
 import { CoverageBadge, measuresOnTime } from "./common";
 import { exploreQuery } from "./Explore";
@@ -18,6 +20,7 @@ const TRIP_METRICS: MetricId[] = ["unobserved_rate", "canceled_rate", "observed_
 const OTP_METRICS: MetricId[] = ["on_time_rate", "late_rate", "early_rate", "median_delay_s"];
 const HEADWAY_METRICS: MetricId[] = ["bunching_rate", "gap_rate", "excess_wait_s"];
 const ROUTE_BYS: By[] = ["day", "time_of_day", "direction"];
+const HEADWAY_PERIODS: ("7d" | "30d" | "all")[] = ["7d", "30d", "all"];
 const TRIP_LIST_LIMIT = 300;
 const KIND_LABEL: Record<TripKind, string> = {
   unobserved: "Unobserved",
@@ -48,8 +51,7 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?:
       <>
         <h1>{title}</h1>
         <div className="notice">
-          The real-time feed doesn't carry this route, so its trips can't be measured. It's listed because it's in the
-          county's schedule.
+          The live feed doesn't carry this route, so it can't be measured. It's listed because it's in the county's schedule.
         </div>
       </>
     );
@@ -63,7 +65,7 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?:
         </p>
         <h1>{title}</h1>
         <p className="muted">
-          {MODE_LABEL[route.mode]}, according to the real-time feed.{" "}
+          {MODE_LABEL[route.mode]}.{" "}
           <a href={href("explore", exploreQuery({ metric: "unobserved_rate", scope: "routes", routes: [route.key, "", ""], period: "30d", by: "day" }))}>
             Compare with other routes
           </a>
@@ -76,7 +78,7 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?:
         {tab === "trips" && <MetricTab index={index} route={route} query={query} set={set} metrics={TRIP_METRICS} />}
         {tab === "ontime" && <MetricTab index={index} route={route} query={query} set={set} metrics={OTP_METRICS} />}
         {tab === "headways" && <HeadwaysTab index={index} route={route} query={query} set={set} />}
-        {tab === "list" && <TripListTab route={route} query={query} set={set} names={index.routes.find((r) => r.key === route.key)?.directions} />}
+        {tab === "list" && <TripListTab index={index} route={route} query={query} set={set} names={index.routes.find((r) => r.key === route.key)?.directions} />}
       </div>
     </>
   );
@@ -89,13 +91,12 @@ interface TabProps {
   set: (q: Query) => void;
 }
 
-function windowOf(query: Query): WindowKey {
-  return pick<WindowKey>(query, "period", ["1d", "7d", "30d"], "7d");
-}
+const PRESETS: WindowKey[] = ["1d", "7d", "30d"];
 
 function SummaryTab(props: TabProps & { onTime: boolean }) {
   const { index, route, query, set } = props;
-  const win = windowOf(query);
+  const win = readPeriod(query, index, PRESETS, "7d");
+  const days = isDay(win) ? 1 : index.windows[win];
   const s = route.windows[win];
   const detail = route.trip_detail[win]?.totals;
   const tile = (id: MetricId, target: TabId, disabled?: string) => (
@@ -104,7 +105,13 @@ function SummaryTab(props: TabProps & { onTime: boolean }) {
       label={METRIC[id].label}
       value={formatMetric(METRIC[id], s?.[id as keyof typeof s] as number | null | undefined)}
       detail={basisOf(METRIC[id], s) ?? "No data in this period"}
-      info={disabled ? NO_ON_TIME_PLAIN : tileInfo(METRIC[id], index.thresholds)}
+      info={
+        disabled ? (
+          <Explain lead={NO_ON_TIME_PLAIN} parts={NO_ON_TIME_MORE} />
+        ) : (
+          <MetricInfo metric={METRIC[id]} thresholds={index.thresholds} />
+        )
+      }
       disabled={disabled}
       onSelect={() => set({ tab: target, metric: id, period: win })}
     />
@@ -112,17 +119,12 @@ function SummaryTab(props: TabProps & { onTime: boolean }) {
   return (
     <>
       <ControlBar>
-        <Segmented
-          label="Period"
-          value={win}
-          options={(["1d", "7d", "30d"] as WindowKey[]).map((k) => ({ value: k, label: WINDOW_LABEL[k] }))}
-          onChange={(v) => set({ period: v })}
-        />
+        <PeriodPicker value={win} presets={PRESETS} dates={index.dates} onChange={(v) => set({ period: v })} />
         <CoverageBadge
           summary={s}
           index={index}
-          daysWithData={datesInWindow(index.dates, index.latest_date, index.windows[win])}
-          daysExpected={index.windows[win]}
+          daysWithData={isDay(win) ? 1 : datesInWindow(index.dates, index.latest_date, days)}
+          daysExpected={days}
         />
       </ControlBar>
       <div className="tiles">
@@ -133,18 +135,23 @@ function SummaryTab(props: TabProps & { onTime: boolean }) {
       </div>
       <p className="muted small">Select a figure to see it by day, time of day or direction.</p>
       <section className="grid two">
-        <CancellationPanel detail={detail ?? undefined} periodLabel={WINDOW_LABEL[win].toLowerCase()} days={route.trip_detail_days} />
-        <Panel title="Seen briefly" info="Trips with a few position reports, too few or too stationary to count as observed. They stay unobserved.">
+        <CancellationPanel detail={detail ?? undefined} periodLabel={isDay(win) ? periodLabel(win) : periodLabel(win).toLowerCase()} days={route.trip_detail_days} />
+        <Panel
+          title="Seen briefly"
+          info={
+            <Explain lead="Unobserved trips where the live feed showed a vehicle for a moment: too few reports, or not moving enough, to count." />
+          }
+        >
           {s && s.unobserved > 0 ? (
             <p className="small">
-              {count(s.unobserved_seen_briefly)} of the {count(s.unobserved)} unobserved trips were seen briefly: the feed
-              had a vehicle on the trip for a moment. The rest never appeared.
+              {count(s.unobserved_seen_briefly)} of the {count(s.unobserved)} unobserved trips were seen briefly. The rest never
+              appeared.
             </p>
           ) : (
             <p className="empty">No unobserved trips in this period.</p>
           )}
           <p className="small panel-links">
-            <a href={`#/routes/${encodeURIComponent(route.key)}?tab=list`}>See the trips</a>
+            <a href={routeHref(route.key, { tab: "list", period: win })}>See the trips</a>
           </p>
         </Panel>
       </section>
@@ -165,8 +172,14 @@ function MetricTab(props: TabProps & { metrics: MetricId[] }) {
         : undefined;
   let by = pick<By>(query, "by", ROUTE_BYS, "day");
   if (byUnavailable(by)) by = ROUTE_BYS.find((b) => !byUnavailable(b)) ?? "day";
-  let period = pick<Period>(query, "period", PERIODS, by === "day" ? "30d" : "7d");
-  if (periodUnavailable(period, by, m)) period = by === "day" ? "30d" : "7d";
+  let period = readPeriod(query, index, PERIODS, by === "day" ? "30d" : "7d");
+  if (periodUnavailable(period, by)) period = "7d";
+  // One day has no trend: picking a day moves "By day" to another breakdown, and "By day" widens a day to 30.
+  const pickBy = (b: By) => set({ metric, by: b, period: b === "day" && isSingleDay(period) ? "30d" : period });
+  const pickPeriod = (p: typeof period) => {
+    const other = by === "day" && isSingleDay(p) ? ROUTE_BYS.find((b) => b !== "day" && !byUnavailable(b)) : undefined;
+    set({ metric, by: other ?? by, period: p });
+  };
   const view: View = query.view === "table" ? "table" : "chart";
   const state = { metric, scope: "routes" as const, routes: [route.key, "", ""], period, by };
   const data = buildResult(state, { index, overview: undefined as never, routeFiles: { [route.key]: route } });
@@ -184,20 +197,15 @@ function MetricTab(props: TabProps & { metrics: MetricId[] }) {
           label="Break down"
           value={by}
           options={ROUTE_BYS.map((b): Option<By> => ({ value: b, label: BY_LABEL[b], disabled: byUnavailable(b) }))}
-          onChange={(v) => set({ metric, by: v, period })}
+          onChange={pickBy}
         />
-        <Segmented
-          label="Period"
-          value={period}
-          options={PERIODS.map((p): Option<Period> => ({ value: p, label: PERIOD_LABEL[p], disabled: periodUnavailable(p, by, m) }))}
-          onChange={(v) => set({ metric, by, period: v })}
-        />
+        <PeriodPicker value={period} presets={PERIODS} dates={index.dates} unavailable={(p) => periodUnavailable(p, by)} onChange={pickPeriod} />
         <ViewSwitch value={view} onChange={(v) => set({ metric, by, period, view: v })} />
       </ControlBar>
       <Panel title={title} description={<MetricDescription metric={m} thresholds={index.thresholds} />}>
         <MetricResult metric={m} data={data} view={view} label={`Route ${route.key}: ${title}`} />
         {by !== "day" && (
-          <p className="muted small footnote">Time of day and direction cover the last {route.trip_detail_days} days at most.</p>
+          <p className="muted small footnote">These details cover the last {route.trip_detail_days} days at most.</p>
         )}
       </Panel>
     </>
@@ -208,13 +216,14 @@ function HeadwaysTab(props: TabProps) {
   const { index, route, query, set } = props;
   const metric = pick<MetricId>(query, "metric", HEADWAY_METRICS, "bunching_rate");
   const m = METRIC[metric];
-  const period = pick<Period>(query, "period", ["7d", "30d", "all"], "30d");
+  const period = readPeriod(query, index, HEADWAY_PERIODS, "30d");
   const view: View = query.view === "table" ? "table" : "chart";
   const data = buildResult(
     { metric, scope: "routes", routes: [route.key, "", ""], period, by: "day" },
     { index, overview: undefined as never, routeFiles: { [route.key]: route } },
   );
-  const rows = [...route.headways].reverse();
+  const dates = periodDates(index, period);
+  const rows = route.headways.filter((h) => dates.includes(h.service_date)).reverse();
   const names = index.routes.find((r) => r.key === route.key)?.directions;
   return (
     <>
@@ -225,12 +234,7 @@ function HeadwaysTab(props: TabProps) {
           options={HEADWAY_METRICS.map((id): Option<MetricId> => ({ value: id, label: METRIC[id].label }))}
           onChange={(v) => set({ metric: v, period })}
         />
-        <Segmented
-          label="Period"
-          value={period}
-          options={(["7d", "30d", "all"] as Period[]).map((p) => ({ value: p, label: PERIOD_LABEL[p] }))}
-          onChange={(v) => set({ metric, period: v })}
-        />
+        <PeriodPicker value={period} presets={HEADWAY_PERIODS} dates={index.dates} onChange={(v) => set({ metric, period: v })} />
         <ViewSwitch value={view} onChange={(v) => set({ metric, period, view: v })} />
       </ControlBar>
       <Panel
@@ -258,23 +262,24 @@ function HeadwaysTab(props: TabProps) {
           />
         )}
         <p className="muted small footnote">
-          Headways are measured on frequent stretches of service (scheduled every{" "}
-          {index.thresholds.frequent_max_headway_s / 60} minutes or better). Days marked low coverage had fewer than{" "}
-          {pct(index.thresholds.headway_min_observed_share, 0)} of trips observed: the gaps between the vehicles that did
-          report look longer than they were, so those days aren't drawn on the chart or counted in rankings.
+          <strong>Low coverage</strong> days had fewer than {pct(index.thresholds.headway_min_observed_share, 0)} of trips
+          observed, so the gaps look longer than they were. They aren't drawn on the chart or counted in rankings.
         </p>
       </Panel>
     </>
   );
 }
 
-function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) => void; names?: Record<string, string> }) {
-  const { route, query, set } = props;
+function TripListTab(props: { index: SiteIndex; route: RouteDetail; query: Query; set: (q: Query) => void; names?: Record<string, string> }) {
+  const { index, route, query, set } = props;
+  const period = readPeriod(query, index, PRESETS, "30d");
+  const dates = periodDates(index, period);
+  const listed = route.trip_list.filter((t) => dates.includes(t.service_date));
   const kinds: ("all" | TripKind)[] = ["all", "unobserved", "canceled", "canceled_then_ran"];
   const kind = pick(query, "kind", kinds, "all");
-  const counts = Object.fromEntries(kinds.map((k) => [k, route.trip_list.filter((t) => k === "all" || t.kind === k).length]));
-  const trips = route.trip_list.filter((t) => kind === "all" || t.kind === kind).reverse(); // newest first
-  const observed = route.trip_detail["30d"]?.totals.observed;
+  const counts = Object.fromEntries(kinds.map((k) => [k, listed.filter((t) => k === "all" || t.kind === k).length]));
+  const trips = listed.filter((t) => kind === "all" || t.kind === kind).reverse(); // newest first
+  const observed = route.trip_detail[period]?.totals.observed;
   return (
     <>
       <ControlBar>
@@ -282,8 +287,9 @@ function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) 
           label="Show"
           value={kind}
           options={kinds.map((k) => ({ value: k, label: `${k === "all" ? "All listed" : KIND_LABEL[k]} (${counts[k]})` }))}
-          onChange={(v) => set({ kind: v })}
+          onChange={(v) => set({ kind: v, period })}
         />
+        <PeriodPicker value={period} presets={PRESETS} dates={index.dates} onChange={(v) => set({ period: v })} />
       </ControlBar>
       <Panel
         title="Trips behind the numbers"
@@ -291,15 +297,18 @@ function TripListTab(props: { route: RouteDetail; query: Query; set: (q: Query) 
           <p>
             Only trips that need a look are listed: unobserved, canceled, or shown canceled before running.
             {observed !== undefined &&
-              ` The other ${count(observed - counts.canceled_then_ran!)} trips in the last ${route.trip_detail_days} days were seen running normally and aren't listed.`}
+              ` The other ${count(observed - counts.canceled_then_ran!)} trips in this period were seen running normally and aren't listed.`}
           </p>
         }
         info={
-          <>
-            Last {route.trip_detail_days} days. Unobserved trips never appeared in the feed ("seen briefly" ones had a few
-            reports, too few to count). Canceled trips were marked canceled and didn't run. "Shown canceled, ran" trips
-            were marked canceled at some point but ran: they count as normal trips.
-          </>
+          <Explain
+            parts={[
+              { q: "Unobserved", a: "Never appeared in the live feed. \"Seen briefly\" means a vehicle showed for a moment, too little to count." },
+              { q: "Canceled", a: "Marked canceled, and not seen running." },
+              { q: "Shown canceled, ran", a: "Marked canceled at some point, but ran. Counts as a normal trip." },
+              { q: "How far back?", a: `The last ${route.trip_detail_days} days.` },
+            ]}
+          />
         }
       >
         <DataTable

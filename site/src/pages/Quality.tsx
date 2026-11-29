@@ -1,11 +1,14 @@
 // How far to trust the numbers: what the collector captured, what the pipeline flagged, and how accurate the
 // estimated stop times are. One tab per question.
-import { ControlBar, Info, Panel, Select, Tabs, ViewSwitch, type Tab, type View } from "../components/controls";
+import type { ReactNode } from "react";
+import { ControlBar, Explain, Info, Panel, Tabs, ViewSwitch, type Tab, type View } from "../components/controls";
+import { DayPicker } from "../components/DayPicker";
 import { LineChart } from "../components/LineChart";
 import { DataTable, WarningBadge } from "../components/ui";
-import { count, dateLabel, duration, pct } from "../format";
-import { pick, type Query } from "../router";
+import { compareRouteKeys, count, dateLabel, duration, pct } from "../format";
+import { pick, routeHref, type Query } from "../router";
 import type { AccuracyStat, CollectorFeed, FeedHealth, PipelineAlert, SiteIndex } from "../types";
+import { serviceName } from "./common";
 
 type TabId = "collection" | "checks" | "accuracy";
 const TABS: Tab<TabId>[] = [
@@ -47,8 +50,8 @@ export function QualityView(props: { index: SiteIndex; health: FeedHealth; query
       <div className="page-head">
         <h1>Data quality</h1>
         <p className="muted">
-          How far to trust the figures: what the collector captured, what the pipeline flagged for review, and how
-          accurate the estimated stop times are.
+          How far to trust the figures: how complete our recording is, what looked unusual, and how accurate the estimated
+          stop times are.
         </p>
       </div>
       <Tabs label="Data quality views" tabs={TABS} value={tab} onChange={(t) => setQuery({ tab: t })} />
@@ -72,12 +75,19 @@ function CollectionTab(props: { index: SiteIndex; health: FeedHealth; query: Que
         <ViewSwitch value={view} onChange={(v) => setQuery({ tab: "collection", view: v })} />
       </ControlBar>
       <Panel
-        title="What the collector captured"
-        info="Each service day is judged from the snapshots saved during its observation window (an hour before the first trip to an hour after the last). A failed fetch is retried once and then logged."
+        title="How complete is our recording?"
+        description={<p>The share of planned recordings of the live feed that we got, and of trips we could judge from them.</p>}
+        info={
+          <Explain
+            parts={[
+              { q: "Vehicle positions", a: "Where every bus and train is. Saved every 20 seconds (every minute before Nov 27, 2026)." },
+              { q: "Trip updates", a: "Which trips are canceled. Saved every 5 minutes." },
+              { q: "Trips judged", a: "Trips we recorded enough of to say whether they showed up." },
+              { q: "When?", a: "From an hour before the day's first trip to an hour after its last. A failed attempt is retried once." },
+            ]}
+          />
+        }
       >
-        <p className="muted small">
-          Vehicle positions every 20 seconds (every minute before Nov 27, 2026) and trip updates every 5 minutes.
-        </p>
         {view === "chart" ? (
           <LineChart
             dates={dates}
@@ -119,16 +129,39 @@ function CollectionTab(props: { index: SiteIndex; health: FeedHealth; query: Que
   );
 }
 
+interface Item {
+  /** The route or mode it's about; routes link to their page. */
+  key?: string;
+  text: string;
+  note?: string;
+}
+
+function ItemText(props: { item: Item }): ReactNode {
+  const { key, text, note } = props.item;
+  return (
+    <>
+      {key !== undefined && (
+        <>{key.startsWith("ALL") ? <strong>{serviceName(key)}</strong> : <a href={routeHref(key)}>{serviceName(key)}</a>}: </>
+      )}
+      {text}
+      {note && <span className="muted small"> ({note})</span>}
+    </>
+  );
+}
+
 function ChecksTab(props: { health: FeedHealth }) {
   const days = [...props.health.daily].reverse().map((d) => ({
     d,
     items: [
-      ...d.routes_needing_review.map((r) => `Route ${r}: no trips observed (counted as unobserved until reviewed)`),
-      ...d.flags.map(
-        (f) =>
-          `Route ${f.route_id}: unobserved ${pct(f.previous)} → ${pct(f.today)}${f.previous_date ? ` (compared with ${dateLabel(f.previous_date)})` : ""}`,
-      ),
-      ...(d.alerts ?? []).flatMap(alertText),
+      ...d.routes_needing_review.map((r): Item => ({ key: r, text: "no trips observed (counted as unobserved until checked)" })),
+      ...d.flags
+        .map((f): Item & { key: string } => ({
+          key: f.key,
+          text: `trips unobserved went ${f.today > f.previous ? "up" : "down"} from ${pct(f.previous)} to ${pct(f.today)}`,
+          note: f.previous_date ? `compared with ${dateLabel(f.previous_date)}` : undefined,
+        }))
+        .sort((a, b) => compareRouteKeys(a.key, b.key)),
+      ...(d.alerts ?? []).flatMap(alertText).map((text): Item => ({ text })),
     ],
   }));
   const withItems = days.filter((x) => x.items.length > 0);
@@ -136,7 +169,16 @@ function ChecksTab(props: { health: FeedHealth }) {
   return (
     <Panel
       title="Checks & alerts"
-      info="Routes with no observed trips, routes whose unobserved rate moved sharply from the last day with the same kind of service (weekday, Saturday or Sunday), and changes in which routes the feed carries. Signals to check, not conclusions."
+      description={<p>Days when something looked unusual. These are signals to check, not conclusions.</p>}
+      info={
+        <Explain
+          parts={[
+            { q: "Sharp changes", a: "A route's unobserved trips moved a lot from the last day with the same kind of service: weekday, Saturday or Sunday." },
+            { q: "No trips observed", a: "A route that had none of its trips in the live feed all day." },
+            { q: "Route changes", a: "A route joined or left the live feed." },
+          ]}
+        />
+      }
     >
       {withItems.length === 0 ? (
         <p className="empty">Nothing flagged on any day.</p>
@@ -147,12 +189,14 @@ function ChecksTab(props: { health: FeedHealth }) {
               <h3>{dateLabel(d.service_date, true)}</h3>
               <ul>
                 {items.map((t) => (
-                  <li key={t}>{t}</li>
+                  <li key={`${t.key} ${t.text}`}>
+                    <ItemText item={t} />
+                  </li>
                 ))}
               </ul>
               {(d.unmatched_trip_ids ?? 0) > 0 && (
                 <p className="muted small">
-                  {count(d.unmatched_trip_ids)} trip IDs in the feed weren't in that day's schedule.
+                  {count(d.unmatched_trip_ids)} trips in the live feed weren't in that day's schedule.
                 </p>
               )}
             </li>
@@ -173,8 +217,8 @@ function AccuracyTab(props: { health: FeedHealth; query: Query; setQuery: (q: Qu
   if (!day?.accuracy) return <p className="empty">No accuracy checks yet.</p>;
   const acc = day.accuracy;
   const rows = [
-    { id: "loo", name: "Hide one position report, estimate its time from its neighbors", a: acc.leave_one_out },
-    { id: "stop", name: "Estimated arrival at a stop vs. the vehicle's first report of stopping there", a: acc.stopped_at_events },
+    { id: "loo", name: "Hidden report: hide one GPS report, then estimate when the vehicle was there", a: acc.leave_one_out },
+    { id: "stop", name: 'Stop arrival: our estimated arrival against the vehicle\'s own "stopped here" report', a: acc.stopped_at_events },
   ].filter((r) => r.a && r.a.n > 0);
   const dates = checked.map((d) => d.service_date);
   const series = (pick_: (a: AccuracyStat) => number | undefined, k: "leave_one_out" | "stopped_at_events") =>
@@ -182,26 +226,30 @@ function AccuracyTab(props: { health: FeedHealth; query: Query; setQuery: (q: Qu
   return (
     <>
       <ControlBar>
-        <Select
-          label="Day"
-          value={day.service_date}
-          options={[...checked].reverse().map((d) => ({ value: d.service_date, label: dateLabel(d.service_date, true) }))}
-          onChange={(v) => setQuery({ tab: "accuracy", date: v, view })}
-        />
+        <div className="control">
+          <span className="control-label">Day</span>
+          <DayPicker label="Pick a day" dates={dates} value={day.service_date} onPick={(v) => setQuery({ tab: "accuracy", date: v, view })} />
+        </div>
         <ViewSwitch value={view} onChange={(v) => setQuery({ tab: "accuracy", date: query.date ?? "", view: v })} />
       </ControlBar>
       <Panel
         title="How accurate are the estimated stop times?"
-        info={<>{acc.source}</>}
+        description={
+          <p>
+            Two checks on {dateLabel(day.service_date, true)}. Both compare our estimates with the vehicles' own GPS, so they
+            aren't independent field observations.
+            <Info>
+              <Explain
+                parts={[
+                  { q: "What can't they show?", a: "GPS that is always off the same way, or a vehicle logged into the wrong trip. No one timed buses at stops." },
+                  { q: "Median error", a: "Half the estimates were closer than this." },
+                  { q: "90% within", a: "Nine in ten estimates were closer than this." },
+                ]}
+              />
+            </Info>
+          </p>
+        }
       >
-        <p className="small">
-          Two checks on {dateLabel(day.service_date, true)}. Both compare our estimates with the vehicles' own reports, so
-          they aren't independent field observations.
-          <Info>
-            Nothing here was checked against people timing buses at stops. A vehicle logged into the wrong trip, or GPS
-            that is off consistently, wouldn't show up in these checks.
-          </Info>
-        </p>
         <DataTable
           rows={rows}
           rowKey={(r) => r.id}
