@@ -1,3 +1,2 @@
-# Not public yet: keep the site out of search engines until launch.
 User-agent: *
-Disallow: /
+Allow: /
