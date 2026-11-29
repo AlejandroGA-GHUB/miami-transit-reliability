@@ -3,8 +3,10 @@
 For each observed trip: project its vehicle's reports onto the trip's shape, clean the track so it only
 moves forward, then interpolate when the vehicle entered (arrival) and left (departure) each stop's radius.
 The feed usually relabels a vehicle to its next trip shortly before it reaches the last stop, so a track
-that ends short of the last stop continues with the same vehicle's next reports (whatever their label)
-for up to `continue_into_next_s`, until one leaves the trip's shape.
+that ends within `continue_max_short_m` of the last stop, but short of arriving, continues with the same
+vehicle's next reports (whatever their label) for up to `continue_into_next_s`, until one leaves the trip's
+shape. Arrival at the last stop is coming within `last_stop_radius_m` of it, because vehicles often wait in
+the terminal short of the stop itself.
 Each estimate carries the time between its bracketing reports; downstream metrics leave out estimates whose
 gap exceeds `max_interp_gap_s`.
 """
@@ -179,6 +181,14 @@ def _reports(vp: pl.DataFrame, service_date: date, trip_ids: list[str]) -> pl.Da
     )
 
 
+def arrival_targets(dist: np.ndarray, th: Thresholds) -> np.ndarray:
+    """Where along the shape a vehicle counts as arrived at each stop: `stop_radius_m` before it, and
+    `last_stop_radius_m` before the last one (never before leaving the stop ahead of it)."""
+    out = dist - th.stop_radius_m
+    out[-1] = min(out[-1], max(dist[-1] - th.last_stop_radius_m, dist[-2] + th.stop_radius_m))
+    return out
+
+
 def _by_vehicle(vp: pl.DataFrame) -> dict[str, tuple[np.ndarray, np.ndarray, np.ndarray]]:
     """Every report of each vehicle, any trip label, in time order: (epoch s, lat, lon)."""
     v = (
@@ -276,7 +286,8 @@ def infer_arrivals(
         ts = rep["ts"].to_numpy().astype(float)
         track = clean_track(ts, along, th.back_jitter_m, th.max_speed_mps)
         continued = False
-        if len(track.a) and track.a[-1] < dist[-1] - th.stop_radius_m and vehicle in by_vehicle:
+        targets = arrival_targets(dist, th)
+        if len(track.a) and dist[-1] - th.continue_max_short_m <= track.a[-1] < targets[-1] and vehicle in by_vehicle:
             ct, ca = continuation(line, float(ts.max()), float(track.a[-1]), float(dist[-1]), by_vehicle[vehicle], th)
             if ct.size:
                 track = clean_track(
@@ -294,7 +305,7 @@ def infer_arrivals(
         ]
         tracks.append(TripTrack(trip_id, vehicle, track, dist, seqs, stopped))
 
-        arr, arr_gap = crossing_times(track, dist - th.stop_radius_m)  # entering the stop radius
+        arr, arr_gap = crossing_times(track, targets)  # entering the stop radius
         dep, dep_gap = crossing_times(track, dist + th.stop_radius_m)  # leaving it
         if continued and not np.isnan(arr[-1]):
             stats["last_stops_reached_by_continuation"] += 1

@@ -161,10 +161,10 @@ def test_golden_day_arrivals_and_on_time() -> None:
     out = run(golden_store())
     a = {(r["trip_id"], r["stop_id"]): r for r in out.arrivals.iter_rows(named=True)}
     # Constant speed, so interpolation is exact. Departure = leaving the 25 m stop radius (13.5 s after
-    # passing the stop); arrival = entering it (13.5 s before). The last stop is judged by arrival.
+    # passing the stop); arrival = entering it (13.5 s before). The last stop is judged by arrival, 150 m out.
     assert a[("T1", "A")]["delay_s"] == round(STOP_RADIUS_S, 1)  # departure, but first stops aren't judged
     assert a[("T1", "A")]["otp_class"] is None
-    assert a[("T1", "C")]["delay_s"] == round(-STOP_RADIUS_S, 1)
+    assert abs(a[("T1", "C")]["delay_s"] + 6 * STOP_RADIUS_S) < 0.2  # the last stop is reached 150 m out
     assert a[("T7", "B")]["delay_s"] == round(480 + STOP_RADIUS_S, 1)
     assert a[("T1", "B")]["otp_class"] is None and a[("T1", "B")]["departure_utc"] is not None  # untimed
     late = sorted({(t, s) for (t, s), r in a.items() if r["otp_class"] == "late"})

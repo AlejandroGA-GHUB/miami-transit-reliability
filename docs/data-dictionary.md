@@ -126,7 +126,7 @@ by `trip_id`, `stop_sequence`.
 | `timepoint` | bool | The schedule holds vehicles to this stop (GTFS `timepoint = 1`, or no `timepoint` value but an exact time). |
 | `is_first`, `is_last` | bool | First or last stop of the trip. |
 | `stop_dist_m` | int32 | Stop's distance along the trip's shape, in whole meters. |
-| `arrival_utc` | datetime | When the vehicle entered the `stop_radius_m` radius around the stop, interpolated between the reports on either side. Whole seconds. Null when the reports don't bracket it (e.g. the vehicle was already there when it started reporting). |
+| `arrival_utc` | datetime | When the vehicle entered the `stop_radius_m` radius around the stop (at the last stop, when it came within `last_stop_radius_m`), interpolated between the reports on either side. Whole seconds. Null when the reports don't bracket it (e.g. the vehicle was already there when it started reporting). |
 | `departure_utc` | datetime | When it left that radius. Whole seconds. Null when not bracketed. |
 | `arrival_gap_s` | int32 | Seconds between the two reports that bracket `arrival_utc`. A larger gap means a less certain estimate. |
 | `departure_gap_s` | int32 | Same, for `departure_utc`. |
@@ -137,7 +137,7 @@ by `trip_id`, `stop_sequence`.
 Two values are left out because they follow exactly from the others:
 
 - `event_utc` = `departure_utc`, or `arrival_utc` where `is_last`.
-- `delay_s` = `event_utc − scheduled_event_utc`, in seconds (positive = late). `early` is a delay below
+- `delay_s` = `event_utc − scheduled_event_utc`, in seconds (positive = late). At the last stop an early arrival is `on_time`; elsewhere `early` is a delay below
   `−on_time_early_s`; `late` is above `on_time_late_s`.
 
 `otp_class` and the daily on-time counts are computed before times are rounded to whole seconds.
@@ -196,7 +196,7 @@ of a schedule change.
 | `route_scope` | Which routes counted (from Nov 25, 2026): `route_list` (the Swiftly route list used: `key`, `sha256`, `fetched_utc`, `short_names`; the newest one fetched before the date was final, or null), `not_in_route_list`, `config_not_tracked`, `candidate_shares` (observed ÷ judged trips for each route that could be left out, judged as if counted), `auto_tracked` (route → the date it joined automatically, carried forward), `not_tracked` (the routes left out). |
 | `route_day_types` | Per route ID and aggregate row: `weekday`, `saturday` or `sunday`, the calendar pattern most of its trips follow that day. Jump flags compare each route with its last date of the same type. |
 | `alerts` | Events for the owner, each raised once: `route_not_reporting`, `not_tracked_route_reporting`, `route_auto_tracked`, `route_list_added`, `route_list_removed`, `route_list_stale` (newest list fetched over 48 h before the date was final), `route_list_missing`. The nightly workflow fails after publishing when there are any, so GitHub emails the owner. |
-| `arrivals` | Estimation counts: `trips_tracked`, `reports_kept`, reports dropped by reason (`off_shape`, `backward`, `jump`), `trips_with_multiple_vehicles`, `trips_continued` (tracks that ended short of the last stop and continued with the vehicle's next reports), `last_stops_reached_by_continuation`, `stop_estimates`, `departures_estimated`, `events_uncertain`, `timepoints_judged`. |
+| `arrivals` | Estimation counts: `trips_tracked`, `reports_kept`, reports dropped by reason (`off_shape`, `backward`, `jump`), `trips_with_multiple_vehicles`, `trips_continued` (tracks that ended within `continue_max_short_m` of the last stop and continued with the vehicle's next reports), `last_stops_reached_by_continuation`, `stop_estimates`, `departures_estimated`, `events_uncertain`, `timepoints_judged`. |
 | `frequent_route_directions` | Rows in `headways`. |
 | `accuracy` | Stop-time checks against the vehicles' own reports (not independent): `leave_one_out` and `stopped_at_events`, each with `n`, `median_abs_s`, `p90_abs_s`, `max_abs_s`, `median_signed_s`, `median_bracket_s`. |
 | `checks` | The daily run's data checks: `independent_scheduled_trips` (a separate count from the schedule's text files, which must equal `scheduled_trips`), `errors` (block publishing) and `flags` (routes whose unobserved rate moved sharply from `previous_date`, the route's last date of the same day type; before Nov 25, 2026, the day before). |

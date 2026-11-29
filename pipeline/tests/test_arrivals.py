@@ -4,7 +4,7 @@ import numpy as np
 from hypothesis import given
 from hypothesis import strategies as st
 
-from transit_pipeline.arrivals import Track, choose_along, clean_track, continuation, crossing_times
+from transit_pipeline.arrivals import Track, arrival_targets, choose_along, clean_track, continuation, crossing_times
 from transit_pipeline.config import Thresholds
 from transit_pipeline.geometry import ShapeLine, stop_distances
 
@@ -135,3 +135,15 @@ def test_a_relabeled_vehicle_still_reaches_the_last_stop() -> None:
     track = clean_track(np.concatenate([own_t, ct]), np.concatenate([own_a, ca]), th.back_jitter_m, th.max_speed_mps)
     est, gap = crossing_times(track, np.array([2000.0 - th.stop_radius_m]))
     assert 230 < est[0] < 240 and gap[0] == 60.0
+
+
+def test_the_last_stop_counts_as_reached_at_the_terminal_not_at_the_pole() -> None:
+    th = Thresholds()  # 25 m around stops, 150 m at the last one
+    np.testing.assert_allclose(arrival_targets(np.array([0.0, 1000.0, 2000.0]), th), [-25.0, 975.0, 1850.0])
+    # Never before leaving the stop ahead of it, and never after the ordinary radius.
+    np.testing.assert_allclose(arrival_targets(np.array([0.0, 1900.0, 2000.0]), th)[-1], 1925.0)
+    np.testing.assert_allclose(arrival_targets(np.array([0.0, 1990.0, 2000.0]), th)[-1], 1975.0)
+    # A bus 60 m short of the stop waits 10 minutes for its next trip: it arrived before the wait, not after.
+    track = Track(np.array([0.0, 60.0, 80.0, 680.0, 700.0]), np.array([1500.0, 1800.0, 1940.0, 1940.0, 1990.0]))
+    est, _ = crossing_times(track, arrival_targets(np.array([0.0, 1000.0, 2000.0]), th)[-1:])
+    assert 60 < est[0] < 80

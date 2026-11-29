@@ -64,6 +64,7 @@ export interface Thresholds {
   gap_ratio: number;
   headway_min_observed_share: number;
   stop_radius_m: number;
+  last_stop_radius_m?: number;
   max_interp_gap_s: number;
   off_shape_m: number;
   coupled_window_s: number;

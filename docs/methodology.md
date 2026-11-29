@@ -95,13 +95,17 @@ The feed reports positions, not stop times, so stop times are estimated for each
    report after the crossing.
 5. **Gap.** Each estimate keeps the time between those two reports. Estimates with a gap over
    `max_interp_gap_s` are published but not used in on-time or headway metrics.
-6. **Past the relabel.** Near the end of a trip the feed usually moves the vehicle to its next trip before
-   it reaches the last stop, so the trip's own reports stop short. A track that ends before the last stop
-   continues with the same vehicle's next reports, whatever trip they're labeled with, for up to
-   `continue_into_next_s` (15 minutes) and only while they stay on the trip's shape. The usual cleaning
-   and gap rules apply. On Nov 25 this took measured last-stop arrivals at bus timepoints from 354 to
-   3,883 (of 5,179). Checked against the vehicle's own "stopped at" report at that stop, which 2,117 of
-   the recovered arrivals had: median difference 15 s, 89% within 60 s (same GPS, see section 7).
+6. **The last stop.** Buses often wait in the terminal short of the stop itself, so the arrival at the last
+   stop is when the vehicle came within `last_stop_radius_m` (150 m) of it, measured along the route and
+   never before it left the previous stop. With the ordinary 25 m radius, 11% of the recovered arrivals on
+   Nov 28 (item 7) took more than 2 minutes to cover the last 150 m, typically sitting about 60 m from the
+   stop, and were counted late. Some of those may be real queues, which this rule also forgives.
+7. **Past the relabel.** Near the end of a trip the feed usually moves the vehicle to its next trip before
+   it reaches the last stop, so the trip's own reports stop short. A track that ends within
+   `continue_max_short_m` (500 m) of the last stop without arriving continues with the same vehicle's next
+   reports, whatever trip they're labeled with, for up to `continue_into_next_s` (15 minutes) and only
+   while they stay on the trip's shape. The usual cleaning and gap rules apply. On Nov 28, 3,710 bus
+   arrivals at last-stop timepoints were judged. No independent source confirms these arrivals.
 
 ## 5. On time
 
@@ -151,8 +155,8 @@ logged into the wrong trip. **Every published accuracy figure says it isn't inde
 1. **Leave one out.** Hide each interior report of a track, estimate its time from the reports on either
    side at its position along the shape, and compare with the real time. Only points where the vehicle
    moved at least 50 m between the neighbors count, and only when the neighbors are at most
-   2 × `max_interp_gap_s` apart. Those neighbors are about 2 minutes apart, twice the normal spacing, so
-   this overstates the error of normal estimates.
+   2 × `max_interp_gap_s` apart. Those neighbors are twice the normal spacing apart (about 40 seconds;
+   2 minutes before Nov 27, 2026), so this overstates the error of normal estimates.
 2. **Stop events.** For each stop visit where the vehicle reported `STOPPED_AT`, hide the first such
    report, estimate the arrival at that stop from the rest of the track, and compare. Only fresh arrivals
    count: the report before must still be short of the stop radius. Otherwise the comparison measures how
@@ -199,8 +203,8 @@ Each night, every unpublished final date is processed and checked before anythin
   rate, so the missing trips are cars absent from the feed. The feed can't tell a car that didn't run from
   one that ran without reporting, so MMI's unobserved rate mostly measures feed coverage. Its headway rows
   are flagged as low coverage.
-- Stop times are estimated from reports about a minute apart. Accuracy is measured against the same GPS
-  (section 7).
+- Stop times are estimated from reports about 20 seconds apart (a minute before Nov 27, 2026). Accuracy is
+  measured against the same GPS (section 7).
 - On-time uses a common US window, not a confirmed county definition (section 5).
 - Some schedules have timepoints only at the two ends of each trip (routes 136, 302, 338, 400, 601, 602 and
   the Coral Gables Trolley). The first stop isn't judged, so those routes are judged only by arrival at

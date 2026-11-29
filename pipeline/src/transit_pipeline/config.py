@@ -30,6 +30,8 @@ class Thresholds:
     stop_radius_m: float = 25.0
     max_interp_gap_s: float = 180.0
     continue_into_next_s: float = 900.0
+    continue_max_short_m: float = 500.0
+    last_stop_radius_m: float = 150.0
     # On-time window at timepoints (spec §5)
     on_time_early_s: int = 60
     on_time_late_s: int = 300
@@ -73,6 +75,8 @@ def load_thresholds(path: Path | None = None) -> Thresholds:
         stop_radius_m=float(arr.get("stop_radius_m", d.stop_radius_m)),
         max_interp_gap_s=float(arr.get("max_interp_gap_s", d.max_interp_gap_s)),
         continue_into_next_s=float(arr.get("continue_into_next_s", d.continue_into_next_s)),
+        continue_max_short_m=float(arr.get("continue_max_short_m", d.continue_max_short_m)),
+        last_stop_radius_m=float(arr.get("last_stop_radius_m", d.last_stop_radius_m)),
         on_time_early_s=int(otp.get("early_s", d.on_time_early_s)),
         on_time_late_s=int(otp.get("late_s", d.on_time_late_s)),
         on_time_early_ok_at_last_stop=bool(otp.get("early_ok_at_last_stop", d.on_time_early_ok_at_last_stop)),

@@ -104,6 +104,13 @@ arrivals:
   # trip that ends short of its last stop continues with its vehicle's next reports (any label) for up to
   # this long, while they stay on the trip's shape; the usual cleaning and gap rules apply.
   continue_into_next_s: 900
+  # Only a track that ended this close to the last stop continues. Nov 28: 82 of 3,051 recoveries began farther
+  # away (one 33 km), where an out-and-back shape can place the vehicle's next trip on this one's last leg.
+  continue_max_short_m: 500
+  # Arrival at the last stop = coming within this distance of it (not stop_radius_m). Buses often wait in the
+  # terminal short of the stop: on Nov 28, 11% of recovered last-stop arrivals took over 2 minutes from 150 m
+  # to 25 m (1.7% of those from the trip's own reports), typically sitting about 60 m away.
+  last_stop_radius_m: 150
 
 on_time:
   # A timepoint is on time from 1 minute early to 5 minutes late: the common US convention. Judged by

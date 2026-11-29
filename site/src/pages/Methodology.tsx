@@ -73,7 +73,8 @@ export function MethodologyView(props: { index: SiteIndex }) {
           Each observed trip's positions are placed along its route shape. Reports more than {th.off_shape_m} m off the
           shape, moving backward more than GPS jitter, or implying more than {Number(th.max_speed_mps) * 3.6} km/h are
           dropped. A vehicle arrives at a stop when it enters a {th.stop_radius_m} m radius around it and departs when it
-          leaves, with times interpolated between the two reports on either side. Estimates whose bracketing reports are
+          leaves (the last stop counts as reached {th.last_stop_radius_m ?? th.stop_radius_m} m away, because buses often wait in the terminal short of the
+          stop), with times interpolated between the two reports on either side. Estimates whose bracketing reports are
           more than {duration(th.max_interp_gap_s)} apart aren't used.
         </p>
       </section>
@@ -83,8 +84,8 @@ export function MethodologyView(props: { index: SiteIndex }) {
         <p>
           Buses only, at timepoints (the stops the schedule holds buses to), judged by departure; the last stop is
           judged by arrival (arriving early there counts as on time: everyone is getting off) and the first stop is
-          skipped (buses reposition at terminals). The feed usually switches a bus to its next trip just before it
-          reaches the last stop, so that arrival is taken from the same bus's next reports. On time means from{" "}
+          skipped (buses reposition at terminals). The feed often switches a bus to its next trip just before it
+          reaches the last stop; then that arrival is taken from the same bus's next reports. On time means from{" "}
           {duration(th.on_time_early_s)} early to {duration(th.on_time_late_s)} late. A rate needs at least{" "}
           {th.on_time_min_timepoints_for_rate} stop checks; below that only the counts are shown. A trip is checked at each
           timed stop it passes, not once, so the number of checks differs from the number of observed trips: higher
