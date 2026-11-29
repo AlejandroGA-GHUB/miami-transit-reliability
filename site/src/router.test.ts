@@ -8,6 +8,7 @@ describe("router", () => {
     expect(parseHash("#/routes")).toEqual({ page: "routes", query: {} });
     expect(parseHash("#/routes/77/")).toEqual({ page: "route", key: "77", query: {} });
     expect(parseHash("#/quality")).toEqual({ page: "quality", query: {} });
+    expect(parseHash("#/downloads")).toEqual({ page: "downloads", query: {} });
     expect(parseHash("#/nope")).toEqual({ page: "not-found", path: "/nope", query: {} });
   });
 

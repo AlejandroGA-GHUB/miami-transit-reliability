@@ -40,6 +40,9 @@ export function AboutView() {
             <a href="#/quality">Data quality</a>: how complete and accurate the data is.
           </li>
           <li>
+            <a href="#/downloads">Downloads</a>: the data, free to use.
+          </li>
+          <li>
             <a href={REPO_URL}>GitHub</a>: the code behind it all.
           </li>
         </ul>

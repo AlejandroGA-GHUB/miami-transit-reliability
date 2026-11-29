@@ -156,6 +156,21 @@ export interface DayRoutes {
   routes: Record<string, TripDetail>;
 }
 
+export interface DownloadFile {
+  /** Path under the site data folder. */
+  file: string;
+  bytes: number;
+}
+
+/** downloads.json: what the Downloads page offers. */
+export interface Downloads {
+  first_date: string;
+  latest_date: string;
+  tables: { daily_figures: DownloadFile & { rows: number }; bunching_and_gaps: DownloadFile & { rows: number } };
+  /** Stop times are offered for the most recent days only. */
+  days: { date: string; trips: DownloadFile | null; stop_times: DownloadFile | null }[];
+}
+
 export interface HeadwayDay {
   service_date: string;
   direction_id: string | null;

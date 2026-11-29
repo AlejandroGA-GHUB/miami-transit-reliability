@@ -37,6 +37,11 @@ export function plural(n: number | null | undefined, one: string, many = `${one}
 }
 
 /** 175 -> "2 min 55 s"; 47.4 -> "47 s"; negative values keep their sign. */
+/** "149 KB", "3.7 MB". */
+export function fileSize(bytes: number): string {
+  return bytes < 1_000_000 ? `${Math.max(1, Math.round(bytes / 1000))} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;
+}
+
 export function duration(s: number | null | undefined): string {
   if (s === null || s === undefined || Number.isNaN(s)) return DASH;
   const sign = s < 0 ? "−" : "";

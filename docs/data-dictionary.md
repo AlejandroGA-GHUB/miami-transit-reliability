@@ -4,7 +4,17 @@ The processed tables the pipeline publishes for each service day, and the run re
 they were made. Every column below is in the files as published (checked against the 2026-11-18 output).
 For how each value is computed and why, see `methodology.md` and `decisions.md`; for how accurate the estimates are, `accuracy-report.md`.
 
-The downloads aren't public yet; this describes the layout they'll have.
+Four of the tables are offered on the site's Downloads page under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/); the raw feed isn't.
+
+| Download | Table | Dates | Differences |
+|---|---|---|---|
+| Daily figures (CSV) | `daily_metrics` | all, in one file | none |
+| Bunching and gaps (CSV) | `headways` | all, in one file | adds `service_date` and `route_short_name` |
+| Trips (Parquet) | `trips` | one file per day | the published file, byte for byte |
+| Stop times (Parquet) | `arrivals` | one file per day, the last 30 | the published file, byte for byte; the date is in the file name |
+
+CSV decimals are rounded to 6 places. An empty cell is a null.
 
 ## Layout and conventions
 

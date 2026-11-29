@@ -28,6 +28,7 @@ import json
 import math
 import re
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -101,8 +102,15 @@ def _schedule_names(store: Store, schedule_key: str | None) -> tuple[dict[str, s
         return names, {**direction_names(z), **reviewed}
 
 
-def load_processed(store: Store, agency: str, trip_days: int = TRIP_DETAIL_DAYS) -> Processed:
-    """Reads the published outputs: 1 LIST, 3 GETs per date, 1 per recent date's trips, 1 for the schedule."""
+def load_processed(
+    store: Store,
+    agency: str,
+    trip_days: int = TRIP_DETAIL_DAYS,
+    keep: Callable[[str, str, bytes, dict], None] | None = None,
+) -> Processed:
+    """Reads the published outputs: 1 LIST, 3 GETs per date, 2 more per recent date (trips, arrivals), 1 for the
+    schedule. `keep` (downloads.py) also gets each trips and arrivals file as published, (table, date, bytes, run
+    record), and the trips of dates that aren't recent: 1 more GET for each of those."""
     dates = sorted(published_dates(store, agency))
     if not dates:
         raise LookupError(f"nothing published under processed/{agency}/")
@@ -118,9 +126,19 @@ def load_processed(store: Store, agency: str, trip_days: int = TRIP_DETAIL_DAYS)
                 service_date=pl.lit(date.fromisoformat(d))
             )
         )
+
+    def table(name: str, d: str) -> bytes:
+        data = store.get(processed_key(agency, f"{name}/service_date={d}/part.parquet")).body
+        if keep is not None:
+            keep(name, d, data, runs[d])
+        return data
+
+    if keep is not None:
+        for d in dates[:-trip_days]:
+            table("trips", d)
     for d in dates[-trip_days:]:
-        t = _parquet(store, processed_key(agency, f"trips/service_date={d}/part.parquet"))
-        a = _parquet(store, processed_key(agency, f"arrivals/service_date={d}/part.parquet"))
+        t = pl.read_parquet(io.BytesIO(table("trips", d)))
+        a = pl.read_parquet(io.BytesIO(table("arrivals", d)))
         otp = (
             a.filter(pl.col("otp_class").is_not_null())
             .group_by("trip_id")

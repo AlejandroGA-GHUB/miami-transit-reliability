@@ -1,11 +1,12 @@
 // Smoke test on the real site data, when it's present (public/data is built by `transit-pipeline site-data`
 // before each deploy; it isn't in git). Every page, tab and Explore combination must render without throwing
 // and without NaN / undefined / Infinity in the output. Skipped when there's no data (normal local runs and CI).
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BYS, PERIODS, SCOPES } from "./explore";
 import { METRIC_IDS } from "./metrics";
+import { DownloadsView } from "./pages/Downloads";
 import { ExploreView } from "./pages/Explore";
 import { MethodologyView } from "./pages/Methodology";
 import { OverviewView } from "./pages/Overview";
@@ -13,7 +14,7 @@ import { QualityView } from "./pages/Quality";
 import { RouteView } from "./pages/Route";
 import { RoutesView } from "./pages/Routes";
 import { routeWithDay, withDay } from "./period";
-import type { DayFile, DayRoutes, FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
+import type { DayFile, DayRoutes, Downloads, FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
 
 const base = new URL("../public/data/miami/", import.meta.url);
 const present = existsSync(new URL("index.json", base));
@@ -37,6 +38,19 @@ describe.skipIf(!present)("real site data", () => {
       <MethodologyView index={index} />,
     ];
     for (const page of pages) expect(renderToStaticMarkup(page)).not.toMatch(BAD);
+  });
+
+  it("every listed download exists with its stated size, under Pages' 25 MiB limit per file", () => {
+    const index = read<SiteIndex>("index.json");
+    const d = read<Downloads>("downloads.json");
+    expect(d.days.map((x) => x.date)).toEqual(index.dates);
+    const files = [...Object.values(d.tables), ...d.days.flatMap((x) => [x.trips, x.stop_times])].filter((f) => f !== null);
+    for (const f of files) {
+      const { size } = statSync(new URL(f.file, base));
+      expect(size, f.file).toBe(f.bytes);
+      expect(size, f.file).toBeLessThan(25 * 1024 * 1024);
+    }
+    expect(renderToStaticMarkup(<DownloadsView index={index} downloads={d} />)).not.toMatch(BAD);
   });
 
   it("renders every published day cleanly", { timeout: 120_000 }, () => {

@@ -207,17 +207,20 @@ def cmd_site_data(args: argparse.Namespace) -> int:
     from pathlib import Path
 
     from .agencies import get_agency
+    from .downloads import DownloadFiles
     from .site_data import build_site_data, load_processed, write_site_data
     from .storage import DirStore, r2_store_from_env
 
     agency = get_agency(args.agency)
     store = DirStore(args.from_dir, strip="processed/") if args.from_dir else r2_store_from_env()
+    downloads = DownloadFiles(Path(args.out), agency.key)
     try:
-        processed = load_processed(store, agency.key)
+        processed = load_processed(store, agency.key, keep=downloads.keep)
     except LookupError as e:  # nothing published yet: a distinct exit code lets the deploy skip, not fail
         print(json.dumps({"status": "nothing-published", "reason": str(e)}), flush=True)
         return NOTHING_PUBLISHED
-    sizes = write_site_data(build_site_data(processed, agency.timezone), Path(args.out), agency.key)
+    files = {**build_site_data(processed, agency.timezone), "downloads.json": downloads.finish(processed)}
+    sizes = write_site_data(files, Path(args.out), agency.key)
     print(
         json.dumps(
             {
@@ -225,6 +228,7 @@ def cmd_site_data(args: argparse.Namespace) -> int:
                 "latest_date": processed.dates[-1],
                 "files": len(sizes),
                 "bytes": sum(sizes.values()),
+                "download_bytes": sum(f["bytes"] for d in downloads.days.values() for f in d.values()),
                 "largest": dict(sorted(sizes.items(), key=lambda kv: -kv[1])[:5]),
             }
         ),
@@ -263,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.set_defaults(func=cmd_daily)
 
-    p = sub.add_parser("site-data", help="build the dashboard JSON from the published outputs")
+    p = sub.add_parser("site-data", help="build the dashboard JSON and downloads from the published outputs")
     p.add_argument("--out", required=True, help="output directory (files go under OUT/{agency}/)")
     p.add_argument("--from-dir", help="read a local `daily --out` / `run --out` folder instead of R2")
     p.set_defaults(func=cmd_site_data)

@@ -9,6 +9,7 @@ import { Select } from "./components/Select";
 import { excludedRoutes } from "./excluded";
 import { choose, normalize, type ExploreState } from "./explore";
 import { AboutView } from "./pages/About";
+import { DownloadsView } from "./pages/Downloads";
 import { ExploreView } from "./pages/Explore";
 import { MethodologyView } from "./pages/Methodology";
 import { OverviewView } from "./pages/Overview";
@@ -16,7 +17,7 @@ import { QualityView } from "./pages/Quality";
 import { RouteView } from "./pages/Route";
 import { ExcludedList, RoutesView } from "./pages/Routes";
 import { routeWithDay, withDay } from "./period";
-import type { DayFile, DayRoutes, FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
+import type { DayFile, DayRoutes, Downloads, FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
 
 const fixture = <T,>(file: string): T =>
   JSON.parse(readFileSync(new URL(`./fixtures/golden/miami/${file}`, import.meta.url), "utf8")) as T;
@@ -386,6 +387,42 @@ describe("data quality", () => {
     expect(t).toContain("Route MB-COL (not counted) started reporting: 52.0% of trips observed");
     expect(t).toContain("Route MGDRED now counted: reporting reliably");
     expect(t).toContain("Route 77 removed from the feed's route list");
+  });
+});
+
+describe("downloads", () => {
+  const file = (name: string, bytes: number) => ({ file: `downloads/${name}`, bytes });
+  const d: Downloads = {
+    first_date: "2026-11-17",
+    latest_date: "2026-11-18",
+    tables: {
+      daily_figures: { ...file("miami-daily-figures.csv", 148_866), rows: 2 },
+      bunching_and_gaps: { ...file("miami-bunching-and-gaps.csv", 24_260), rows: 2 },
+    },
+    days: [
+      { date: "2026-11-17", trips: file("trips/miami-trips-2026-11-17.parquet", 223_178), stop_times: null },
+      {
+        date: "2026-11-18",
+        trips: file("trips/miami-trips-2026-11-18.parquet", 214_462),
+        stop_times: file("stop-times/miami-stop-times-2026-11-18.parquet", 3_652_697),
+      },
+    ],
+  };
+
+  it("offers the newest day first, with sizes and the license", () => {
+    const html = renderToStaticMarkup(<DownloadsView index={index} downloads={d} />);
+    const t = text(html);
+    expect(html).toMatch(/href="[^"]*data\/miami\/downloads\/miami-daily-figures.csv" download/);
+    expect(t).toContain("CSV, 149 KB");
+    expect(t).toContain("Download stop times, Wed, Nov 18 Parquet, 3.7 MB");
+    expect(t).toContain("Creative Commons Attribution 4.0");
+    expect(t).toContain("not against people timing buses at stops");
+  });
+
+  it("says why an older day has no stop times", () => {
+    const t = text(renderToStaticMarkup(<DownloadsView index={index} downloads={d} query={{ date: "2026-11-17" }} />));
+    expect(t).toContain("Download trips, Tue, Nov 17");
+    expect(t).toContain("Only the last 30 days are available.");
   });
 });
 

@@ -3,6 +3,7 @@ import { LoadError, Loading } from "./components/ui";
 import { useJson, type Loaded } from "./data";
 import { REPO_URL, SITE_NAME } from "./format";
 import { AboutView } from "./pages/About";
+import { DownloadsView } from "./pages/Downloads";
 import { ExploreView } from "./pages/Explore";
 import { MethodologyView } from "./pages/Methodology";
 import { OverviewView } from "./pages/Overview";
@@ -11,13 +12,14 @@ import { RouteView } from "./pages/Route";
 import { RoutesView } from "./pages/Routes";
 import { hasTripDetail, isDay, routeWithDay, withDay } from "./period";
 import { useRoute, useSetQuery, type Query, type Route } from "./router";
-import type { DayFile, DayKey, DayRoutes, FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
+import type { DayFile, DayKey, DayRoutes, Downloads, FeedHealth, Frequent, Overview, RouteDetail, SiteIndex } from "./types";
 
 const NAV: { href: string; label: string; pages: Route["page"][] }[] = [
   { href: "#/", label: "Overview", pages: ["overview"] },
   { href: "#/explore", label: "Explore", pages: ["explore"] },
   { href: "#/routes", label: "Routes", pages: ["routes", "route"] },
   { href: "#/quality", label: "Data quality", pages: ["quality"] },
+  { href: "#/downloads", label: "Downloads", pages: ["downloads"] },
   { href: "#/methodology", label: "Methodology", pages: ["methodology"] },
   { href: "#/about", label: "About", pages: ["about"] },
 ];
@@ -74,6 +76,7 @@ function Page(props: { route: Route; index: SiteIndex }) {
       : whenLoaded<[Overview]>([overview], ready);
   const frequent = useJson<Frequent>(route.page === "routes" && q.frequent === "1" ? "frequent.json" : null);
   const health = useJson<FeedHealth>(route.page === "quality" ? "feed-health.json" : null);
+  const downloads = useJson<Downloads>(route.page === "downloads" ? "downloads.json" : null);
   switch (route.page) {
     case "overview":
       return withOverview((o) => <OverviewView index={index} overview={o} query={q} setQuery={setQuery} />);
@@ -90,6 +93,8 @@ function Page(props: { route: Route; index: SiteIndex }) {
       return <RoutePage key={route.key} index={index} routeKey={route.key} query={q} setQuery={setQuery} />;
     case "quality":
       return whenLoaded<[FeedHealth]>([health], (h) => <QualityView index={index} health={h} query={q} setQuery={setQuery} />);
+    case "downloads":
+      return whenLoaded<[Downloads]>([downloads], (d) => <DownloadsView index={index} downloads={d} query={q} setQuery={setQuery} />);
     case "methodology":
       return <MethodologyView index={index} />;
     case "about":

@@ -2,17 +2,17 @@ import { useCallback, useEffect, useState } from "react";
 
 // Hash routes work on any static host without rewrite rules. Each view keeps its controls in the query, so
 // every view has a link that reproduces it:
-//   #/  #/explore?metric=…  #/routes  #/routes/{key}?tab=…  #/quality?tab=…  #/methodology  #/about
-export type Page = "overview" | "explore" | "routes" | "route" | "quality" | "methodology" | "about" | "not-found";
+//   #/  #/explore?metric=…  #/routes  #/routes/{key}?tab=…  #/quality?tab=…  #/downloads  #/methodology  #/about
+export type Page = "overview" | "explore" | "routes" | "route" | "quality" | "downloads" | "methodology" | "about" | "not-found";
 
 export type Query = Record<string, string>;
 
 export type Route =
-  | { page: "overview" | "explore" | "routes" | "quality" | "methodology" | "about"; query: Query }
+  | { page: "overview" | "explore" | "routes" | "quality" | "downloads" | "methodology" | "about"; query: Query }
   | { page: "route"; key: string; query: Query }
   | { page: "not-found"; path: string; query: Query };
 
-const SIMPLE = new Set(["explore", "routes", "quality", "methodology", "about"]);
+const SIMPLE = new Set(["explore", "routes", "quality", "downloads", "methodology", "about"]);
 /** Old links keep working. */
 const ALIASES: Record<string, { page: Route["page"]; query: Query }> = {
   health: { page: "quality", query: {} },

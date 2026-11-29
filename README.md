@@ -86,4 +86,5 @@ written for Miami in several files.
 ## Credits and license
 
 The unobserved-trip method follows [Chi Hack Night's Ghost Buses](https://github.com/chihacknight/chn-ghost-buses).
-Code: [MIT](LICENSE). The license for the data will be set when downloads are published.
+Code: [MIT](LICENSE). Data downloads: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), credit "Miami Transit Record
+(miamitransitrecord.com)".
