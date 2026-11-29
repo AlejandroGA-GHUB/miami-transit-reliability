@@ -2,13 +2,13 @@ name: Daily pipeline
 
 # Processes, checks and publishes every finished service date to R2 (processed/miami/...), then applies
 # raw-archive retention. Runs after each compaction (started by the collector Worker at 13:00 UTC, 8 AM EST,
-# once yesterday's service day is final). A date's first UTC day is compacted by then; its second is still
-# raw (until ~noon UTC), ~870 R2 reads per date.
+# once yesterday's service day is final, and by backup.yml later in the day). A date's first UTC day is
+# compacted by then; its second is still raw (until ~noon UTC), ~870 R2 reads per date.
 # Idempotent: a date stays pending until its run record is in R2, so a missed night is caught up next time.
 # When it finishes, deploy-site.yml rebuilds the dashboard from the published data.
 on:
   workflow_run:
-    workflows: ["Compact raw snapshots"]
+    workflows: ["Compact raw snapshots", "Backup start"]
     types: [completed]
     branches: [main]
   workflow_dispatch:
@@ -31,7 +31,7 @@ concurrency:
 
 jobs:
   pipeline:
-    # A pull request can contain a workflow named like the one above, and its run would start this one. Only
+    # A pull request can contain a workflow named like the ones above, and its run would start this one. Only
     # scheduled and dispatched compactions count; a pull request from a fork can't start those here.
     if: ${{ github.event_name != 'workflow_run' || contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event.workflow_run.event) }}
     runs-on: ubuntu-26.04

@@ -16,7 +16,7 @@ const DAY_MS = 86_400_000;
 
 /**
  * Starts the GitHub compaction workflow. GitHub's own cron for it has started hours late,
- * while Cloudflare's fires on time. The workflow's backup schedule still covers a failure here.
+ * while Cloudflare's fires on time. backup.yml's schedule still covers a failure here.
  * The result is written to R2 (one Class A op a day) so audits can read it.
  */
 export async function dispatchCompaction(env: Env, fetchFn: FetchFn, now: Clock): Promise<DispatchResult> {

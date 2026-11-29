@@ -5,11 +5,9 @@ name: Compact raw snapshots
 # daily-pipeline.yml processes and publishes the finished service dates.
 on:
   # The collector Worker dispatches this at 13:00 UTC (8 AM EST, 9 AM EDT), once yesterday's service day
-  # is final (latest 12:15 UTC) and the previous UTC day is complete. GitHub's own cron ran up to ~15 h
-  # late, so it is only the backup: it catches anything a failed dispatch missed, and reports
-  # "nothing-pending" (~1 min) otherwise.
-  schedule:
-    - cron: "0 15 * * *" # 15:00 UTC (10 AM EST): backup
+  # is final (latest 12:15 UTC) and the previous UTC day is complete. backup.yml calls this too, in case that
+  # dispatch fails. No schedule here: GitHub disables scheduled workflows in inactive public repositories.
+  workflow_call:
   workflow_dispatch:
     inputs:
       date:

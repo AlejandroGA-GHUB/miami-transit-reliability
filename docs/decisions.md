@@ -28,7 +28,9 @@ a storage read.
 
 ### The collector starts the nightly job, at 8 AM Eastern (Nov 18 and 20)
 GitHub's own schedule ran between 75 minutes and 15 hours late, so the Worker starts the job and the schedule is
-only a backup. A service day isn't over until about 7:15 the next morning. Starting the evening before published
+only a backup. The backup is a separate workflow because GitHub disables scheduled ones in public repositories
+after 60 days without activity; it also fails, which emails the owner, when the site is more than two days behind.
+A service day isn't over until about 7:15 the next morning. Starting the evening before published
 every day about 12 hours late.
 
 ### Archive every schedule version (Nov 17)

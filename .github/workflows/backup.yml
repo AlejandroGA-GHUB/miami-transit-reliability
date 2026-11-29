@@ -1,0 +1,37 @@
+name: Backup start
+
+# Catches what the 8 AM start missed, and emails the owner (a failed run) when the site falls behind.
+# The schedule is in its own file on purpose: GitHub disables workflows with a schedule after 60 days without
+# activity in a public repository, and compact.yml has to stay available for the Worker's 8 AM dispatch.
+on:
+  schedule:
+    - cron: "0 15 * * *" # 15:00 UTC (10 AM EST); GitHub has started it hours late
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # "nothing-pending" (~1 min) unless the 8 AM run didn't happen. daily-pipeline.yml runs after this too.
+  compact:
+    uses: ./.github/workflows/compact.yml
+    secrets: inherit
+
+  freshness:
+    name: Site is up to date
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Compare the newest published day with today
+        # Yesterday's service day is normally on the site by now. More than 2 days behind means two nights in a
+        # row failed or never started. An unreachable site fails this too.
+        shell: bash
+        run: |
+          latest=$(curl -fsS --retry 3 --retry-delay 10 --retry-all-errors https://miamitransitrecord.com/data/miami/index.json | jq -er .latest_date)
+          today=$(TZ=America/New_York date +%F)
+          behind=$(( ($(date -ud "$today" +%s) - $(date -ud "$latest" +%s)) / 86400 ))
+          echo "Newest day on the site: $latest, $behind day(s) behind $today"
+          if [ "$behind" -gt 2 ]; then
+            echo "::error title=Site data is $behind days old::The newest day on the site is $latest. Check the Compact raw snapshots, Daily pipeline and Deploy site runs, and the collector's GitHub token."
+            exit 1
+          fi
