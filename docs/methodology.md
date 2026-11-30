@@ -45,7 +45,7 @@ Every scheduled trip gets exactly one status. They're checked in this order:
    - **Swiftly's route list**, saved daily from Nov 26, 2026. A route missing from it can't be in the
      feed, so it's not tracked. A run uses the newest list fetched before its date was final.
    - **Config exceptions** (`not_in_realtime_feed`): routes left out anyway, mostly city-run trolleys and
-     circulators, including routes Swiftly lists but no vehicle reports for.
+     circulators, including routes Swiftly lists but whose own vehicles don't report (such as route 500).
    - **Joining automatically.** A not-tracked route counts from the day it has at least
      `auto_track_min_observed_share` of its trips observed on `auto_track_days` consecutive days it runs,
      and stays counted. Below that (a partial rollout of trackers) it waits for review: counting it would

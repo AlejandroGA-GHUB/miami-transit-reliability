@@ -1,7 +1,7 @@
 """Which routes count toward the rates, and the alerts that need the owner (docs/methodology.md §3 and §8).
 
 A route is **not tracked** (its trips are left out of every rate) when Swiftly's route list doesn't include it,
-or when it is a config exception (`scope.not_in_realtime_feed`: listed by Swiftly, but no vehicle reports).
+or when it is a config exception (`scope.not_in_realtime_feed`: listed by Swiftly, but its vehicles don't report).
 A not-tracked route **joins automatically** once at least `auto_track_min_observed_share` of its trips are
 observed on `auto_track_days` consecutive service days on which it runs. It stays tracked from then on.
 

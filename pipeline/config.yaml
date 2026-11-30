@@ -23,7 +23,8 @@ scope:
   # list daily: a scheduled route missing from it can't be in the real-time feed, so it is not tracked
   # automatically. This list holds the routes that must be left out anyway: city-run trolleys/circulators and
   # the airport's MIA Mover (first identified 2026-11-17: every judged trip had zero observations), including
-  # routes Swiftly lists but no vehicle reports for (Miami Beach and Miami Gardens circulators). Keyed by
+  # routes Swiftly lists but whose own vehicles don't report (Miami Beach and Miami Gardens circulators, and the
+  # county's route 500). Keyed by
   # route_short_name, stable across schedule versions. Every trip of a not-tracked route gets status
   # "not_tracked" (observed or not) and is never counted. Entries can be dropped once a route has joined
   # automatically (run record route_scope.auto_tracked).
@@ -82,6 +83,9 @@ scope:
     - SWTWTA    # Sweetwater
     - SWTWTB
     - MIA       # MIA Mover (airport people mover, route_type 0)
+    # Cutler Bay Local, added 2026-11-30 (docs/decisions.md). Nov 18-29: 14 of 99 trips observed, for a median 10% of
+    # their minutes, almost all by buses labeled with other routes the same day.
+    - "500"
   # Runs flag any other route with at least this many judged trips and zero observations for review.
   review_zero_observation_min_judged: 5
   # A not-tracked route (missing from Swiftly's list, or listed above) joins automatically once at least this

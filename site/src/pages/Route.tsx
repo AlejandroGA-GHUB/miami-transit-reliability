@@ -51,7 +51,7 @@ export function RouteView(props: { index: SiteIndex; route: RouteDetail; query?:
       <>
         <h1>{title}</h1>
         <div className="notice">
-          The live feed doesn't carry this route, so it can't be measured. It's listed because it's in the county's schedule.
+          The live feed doesn't carry this route's own vehicles, so it can't be measured. It's listed because it's in the county's schedule.
         </div>
       </>
     );

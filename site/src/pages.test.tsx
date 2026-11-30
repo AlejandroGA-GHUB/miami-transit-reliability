@@ -216,7 +216,7 @@ describe("routes", () => {
   it("says so when the route someone looks for isn't measured", () => {
     const t = text(renderToStaticMarkup(<RoutesView index={index} overview={overview} query={{ q: "troll" }} />));
     expect(t).toContain("Not measured: TROLLEY (Other, City trolley)");
-    expect(t).toContain("The live feed doesn't carry this route");
+    expect(t).toContain("The live feed doesn't carry this route's own vehicles");
   });
 
   it("groups excluded routes by city, with readable names", () => {
@@ -227,6 +227,7 @@ describe("routes", () => {
       ref("MB-COL", "Miami Bch Trolley - Collins Exp"),
       ref("MIA", "Miami International Airport"),
       ref("CGABDT", null),
+      ref("500", "CUTLER BAY LOCAL"),
     ]);
     expect(list.map((r) => `${r.key}: ${r.city}`)).toEqual([
       "MIAALP: City of Miami",
@@ -234,8 +235,9 @@ describe("routes", () => {
       "MB-COL: Miami Beach",
       "MIA: Miami International Airport",
       "MIASPG: Miami Springs",
+      "500: Miami-Dade County",
     ]);
-    expect(list.map((r) => r.name)).toEqual(["Allapattah", "", "Trolley - Collins Express", "MIA Mover (airport train)", "Miami Springs"]);
+    expect(list.map((r) => r.name)).toEqual(["Allapattah", "", "Trolley - Collins Express", "MIA Mover (airport train)", "Miami Springs", "CUTLER BAY LOCAL"]);
     const t = text(renderToStaticMarkup(<ExcludedList routes={list} search="zzz" />));
     expect(t).toContain('No route here matches "zzz"');
   });

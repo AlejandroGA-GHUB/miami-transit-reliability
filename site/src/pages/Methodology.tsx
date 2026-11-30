@@ -54,7 +54,7 @@ export function MethodologyView(props: { index: SiteIndex }) {
           </dd>
           <dt>Not tracked</dt>
           <dd>
-            Its route isn't in the live feed, so it's left out: routes missing from the feed provider's list, and{" "}
+            The live feed doesn't carry its route's vehicles, so it's left out: routes missing from the feed provider's list, and{" "}
             {th.not_in_realtime_feed.length} set by hand, mostly city trolleys. A route counts fully or not at all.
             {th.auto_track_days !== undefined && th.auto_track_min_observed_share !== undefined && (
               <>

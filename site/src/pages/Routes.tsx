@@ -207,7 +207,7 @@ export function RoutesView(props: {
         <p className="notice">
           <strong>Not measured:</strong> {excludedHits.slice(0, 5).map((r) => excludedLabel(r)).join(", ")}
           {excludedHits.length > 5 && ` and ${excludedHits.length - 5} more`}. The live feed doesn't carry{" "}
-          {excludedHits.length === 1 ? "this route" : "these routes"}. See the list below.
+          {excludedHits.length === 1 ? "this route's" : "these routes'"} own vehicles. See the list below.
         </p>
       )}
       <div className="card">
@@ -239,7 +239,7 @@ function excludedLabel(r: ExcludedRoute): string {
   return r.name ? `${r.key} (${r.city}, ${r.name})` : `${r.key} (${r.city})`;
 }
 
-/** Routes the live feed doesn't carry, by city, with their own search. */
+/** Routes whose vehicles the live feed doesn't carry, by city, with their own search. */
 export function ExcludedList(props: { routes: ExcludedRoute[]; open?: boolean; search?: string }) {
   const [typed, setTyped] = useState("");
   const search = typed || props.search || "";
@@ -251,7 +251,7 @@ export function ExcludedList(props: { routes: ExcludedRoute[]; open?: boolean; s
         <h2>Routes we can't measure ({props.routes.length})</h2>
       </summary>
       <p className="muted small">
-        These are in the county's schedule, but the live feed doesn't carry them. Most are run by cities, such as trolleys.
+        These are in the county's schedule, but the live feed doesn't carry their vehicles. Most are run by cities, such as trolleys.
         <Info>
           <Explain
             lead="A route can only be measured if its vehicles report their location to the live feed."

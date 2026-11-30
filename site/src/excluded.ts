@@ -1,4 +1,4 @@
-// The routes the live feed doesn't carry, readable: which city runs each, and its name without the schedule's
+// The routes that can't be measured from the live feed, readable: which city runs each, and its name without the schedule's
 // abbreviations and repeated city names.
 import { compareRouteKeys } from "./format";
 import type { RouteRef } from "./types";
@@ -25,6 +25,7 @@ const OPERATOR: [prefix: string, city: string][] = [
 
 export function operatorOf(key: string): string {
   if (key === "MIA") return "Miami International Airport";
+  if (/^\d+$/.test(key)) return "Miami-Dade County"; // the county's own routes are numbered
   const hit = OPERATOR.filter(([p]) => key.startsWith(p)).sort((a, b) => b[0].length - a[0].length)[0];
   return hit?.[1] ?? "Other";
 }

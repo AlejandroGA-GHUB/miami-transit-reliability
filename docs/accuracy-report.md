@@ -14,8 +14,8 @@ Both checks agree. Saturday, Nov 28 is the first full day with positions every 2
 
 | Check on Nov 28 | Comparisons | Typical error (median) | 90% within | Largest | Bias (median) |
 |---|---|---|---|---|---|
-| Leave one out | 524,899 | 6.3 s | 19.0 s | 337 s | -0.1 s |
-| Vehicle says it stopped | 161,942 | 7.4 s | 19.8 s | 882 s | -0.5 s |
+| Leave one out | 524,895 | 6.3 s | 19.0 s | 337 s | -0.1 s |
+| Vehicle says it stopped | 161,941 | 7.4 s | 19.8 s | 882 s | -0.5 s |
 
 Nov 18–26 used a position every minute, and Nov 27 changed over during the day. Positions three times as often cut
 the error to about a third. The closest comparison is Saturday to Saturday:

@@ -53,6 +53,14 @@ hand-kept list missed 12 city routes, most of them new in a schedule change, whi
 route was ever seen that week, but 9 listed routes never reported. Counting only the trips that do report was
 rejected, because it adds a route's successes and none of its misses.
 
+### Route 500 is not tracked (Nov 30)
+Swiftly lists the Cutler Bay Local, but its own buses don't seem to report. Over Nov 18–29, 14 of its 99 trips were
+observed, and those were seen for a median 10% of their minutes (at most 23%), where every other bus route's median
+is at least 97%. They came from 13 vehicles, and for 13 of the 14 trips the bus was labeled with another route the same
+day. On the three days checked (Nov 24, 28 and 29), no vehicle drove its loop, whatever its label. Counting it would
+report missed service the feed can't show. The feed also can't show that it ran, so it's left out, on every published
+date, and joins by the same rule as any other route.
+
 ### Remove a route's trips on days it publicly doesn't run (Nov 27)
 On Thanksgiving the schedule listed 230 Coral Gables Trolley trips that the city doesn't run. Left in, they moved
 the day's unobserved rate from 12.3% to 16.0%. Removals need a public source, so "it looked wrong" isn't enough.
