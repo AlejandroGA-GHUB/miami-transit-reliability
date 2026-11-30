@@ -58,6 +58,9 @@ Every scheduled trip gets exactly one status. They're checked in this order:
    its first and last positions are at least `min_straight_line_m` apart. A report repeated in later
    snapshots counts once, and reports count at most once per vehicle per minute, so "3 reports" means the
    trip was seen in at least 3 different minutes whether positions were fetched every minute or every 20 s.
+   Three looks a minute still catch a few more brief appearances than one: Nov 28 and 29, 2026, cut down to
+   one snapshot a minute, had unobserved rates 0.2 to 0.4 points higher, mostly on Metromover. Allow for that
+   when comparing days before and after Nov 27, 2026.
 3. **Canceled**: trip updates marked the trip `CANCELED` at some point. Being observed overrides this.
 4. **No data**: the collector captured less than `min_trip_collector_coverage` of the minutes in the
    trip's scheduled span. Left out of every rate rather than counted as unobserved.
