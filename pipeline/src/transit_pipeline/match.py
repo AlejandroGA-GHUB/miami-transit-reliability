@@ -102,6 +102,26 @@ class CapturedMinutes:
         return got / total
 
 
+def observed_expr(t: Thresholds) -> pl.Expr:
+    progressed = (pl.col("stop_sequence_advance").fill_null(0) >= t.min_stop_sequence_advance) | (
+        pl.col("straight_line_m").fill_null(0) >= t.min_straight_line_m
+    )
+    return (pl.col("n_report_minutes") >= t.min_reports) & progressed
+
+
+def status_expr(t: Thresholds) -> pl.Expr:
+    """A trip's status if its route counts, from the trips table's own columns."""
+    return (
+        pl.when(observed_expr(t))
+        .then(pl.lit("observed"))
+        .when(pl.col("canceled_in_feed"))
+        .then(pl.lit("canceled"))
+        .when(pl.col("collector_coverage") < t.min_trip_collector_coverage)
+        .then(pl.lit("no_data"))
+        .otherwise(pl.lit("unobserved"))
+    )
+
+
 def classify_trips(
     scheduled: pl.DataFrame,
     observations: pl.DataFrame,
@@ -137,25 +157,13 @@ def classify_trips(
             ),
         )
     )
-    progressed = (pl.col("stop_sequence_advance").fill_null(0) >= t.min_stop_sequence_advance) | (
-        pl.col("straight_line_m").fill_null(0) >= t.min_straight_line_m
-    )
-    observed = (pl.col("n_report_minutes") >= t.min_reports) & progressed
     routes = t.not_in_realtime_feed if not_tracked_routes is None else not_tracked_routes
     not_tracked = pl.col("route_short_name").is_in(sorted(routes))
     return df.with_columns(
         # The whole route is in or out: counting only the trips that happened to report would add a route's
         # successes to the rates and none of its misses.
-        status=pl.when(not_tracked)
-        .then(pl.lit("not_tracked"))
-        .when(observed)
-        .then(pl.lit("observed"))
-        .when(pl.col("canceled_in_feed"))
-        .then(pl.lit("canceled"))
-        .when(pl.col("collector_coverage") < t.min_trip_collector_coverage)
-        .then(pl.lit("no_data"))
-        .otherwise(pl.lit("unobserved")),
-        seen_briefly=(pl.col("n_reports") > 0) & ~observed,
+        status=pl.when(not_tracked).then(pl.lit("not_tracked")).otherwise(status_expr(t)),
+        seen_briefly=(pl.col("n_reports") > 0) & ~observed_expr(t),
     ).sort("route_id", "start_utc", "trip_id")
 
 

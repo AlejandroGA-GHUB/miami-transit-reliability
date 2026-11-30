@@ -203,6 +203,36 @@ def cmd_daily(args: argparse.Namespace) -> int:
     return 1 if any(r["status"] in ("error", "check-failed") for r in results) else 0
 
 
+def cmd_remove_route(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .agencies import get_agency
+    from .config import load_daily_settings, load_thresholds
+    from .remove_route import remove_route
+    from .storage import r2_store_from_env
+
+    if not args.no_publish and not os.environ.get("GITHUB_ACTIONS"):
+        print(
+            "refusing to publish outside GitHub Actions: use --no-publish, or the Remove route workflow",
+            file=sys.stderr,
+        )
+        return 2
+    config = Path(args.config) if args.config else None
+    results = remove_route(
+        r2_store_from_env(),
+        get_agency(args.agency),
+        load_thresholds(config),
+        load_daily_settings(config),
+        args.route,
+        args.reason,
+        publish=not args.no_publish,
+        out_dir=Path(args.out) if args.out else None,
+    )
+    for r in results:
+        print(json.dumps(r, default=str), flush=True)
+    return 1 if any(r["status"] == "error" for r in results) else 0
+
+
 def cmd_site_data(args: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -266,6 +296,14 @@ def main(argv: list[str] | None = None) -> int:
         "--allow-local-publish", action="store_true", help="publish from outside GitHub Actions (emergencies only)"
     )
     p.set_defaults(func=cmd_daily)
+
+    p = sub.add_parser("remove-route", help="leave a route out of every published date (no raw data needed)")
+    p.add_argument("--route", required=True, help="route short name, already in scope.not_in_realtime_feed")
+    p.add_argument("--reason", required=True, help="recorded in each changed date's run record")
+    p.add_argument("--no-publish", action="store_true", help="recalculate only; write nothing to R2")
+    p.add_argument("--out", help="also write the changed files to this local directory")
+    p.add_argument("--config", help="config YAML (default: pipeline/config.yaml)")
+    p.set_defaults(func=cmd_remove_route)
 
     p = sub.add_parser("site-data", help="build the dashboard JSON and downloads from the published outputs")
     p.add_argument("--out", required=True, help="output directory (files go under OUT/{agency}/)")

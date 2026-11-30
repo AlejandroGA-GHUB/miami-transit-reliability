@@ -189,7 +189,9 @@ Each night, every unpublished final date is processed and checked before anythin
   lists every file's hash, is uploaded last. A date without a run record isn't published.
 - **Reproducible.** Re-running a date with the same inputs, code and environment gives byte-identical
   files. The run record names the code version, the environment (Python, platform, library versions), the
-  schedule version and every threshold. Only the nightly workflow publishes, on GitHub's Linux runner with
+  schedule version and every threshold. A date is never replaced by a rerun that has less of its raw data than
+  the published version had. A route left out after publishing is removed from the stored results instead
+  (`remove_route.py`), and the run record's `adjustments` says so. Only the project's workflows publish, on GitHub's Linux runner with
   pinned libraries: floating-point results can differ in the last digit on another platform, which can move
   a rare stop time across an on-time boundary.
 

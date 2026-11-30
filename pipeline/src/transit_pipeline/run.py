@@ -235,7 +235,7 @@ def process_service_date(
     return RunOutput(trips, metrics, unmatched, arrivals, headways, meta, history)
 
 
-def _parquet_bytes(df: pl.DataFrame) -> bytes:
+def parquet_bytes(df: pl.DataFrame) -> bytes:
     buf = io.BytesIO()
     df.write_parquet(buf, compression="zstd", compression_level=9, statistics=True)
     return buf.getvalue()
@@ -263,11 +263,11 @@ def render_outputs(out: RunOutput) -> dict[str, bytes]:
     inputs and code gives byte-identical files."""
     d = out.meta["service_date"]
     files = {
-        f"trips/service_date={d}/part.parquet": _parquet_bytes(out.trips),
-        f"daily_metrics/service_date={d}/part.parquet": _parquet_bytes(out.metrics),
-        f"unmatched_trips/service_date={d}/part.parquet": _parquet_bytes(out.unmatched),
-        f"arrivals/service_date={d}/part.parquet": _parquet_bytes(published_arrivals(out.arrivals)),
-        f"headways/service_date={d}/part.parquet": _parquet_bytes(out.headways),
+        f"trips/service_date={d}/part.parquet": parquet_bytes(out.trips),
+        f"daily_metrics/service_date={d}/part.parquet": parquet_bytes(out.metrics),
+        f"unmatched_trips/service_date={d}/part.parquet": parquet_bytes(out.unmatched),
+        f"arrivals/service_date={d}/part.parquet": parquet_bytes(published_arrivals(out.arrivals)),
+        f"headways/service_date={d}/part.parquet": parquet_bytes(out.headways),
     }
     meta = {**out.meta, "outputs": {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}}
     files[run_record_path(d)] = (json.dumps(meta, indent=2, sort_keys=True) + "\n").encode()

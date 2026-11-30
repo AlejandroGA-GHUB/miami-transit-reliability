@@ -24,6 +24,7 @@ How the numbers are made is in `docs/methodology.md`; why, in `docs/decisions.md
 - Static GTFS dedupe: `cd pipeline && transit-pipeline --env-file ../.env dedupe-static [--dry-run]`
 - Retention: `cd pipeline && transit-pipeline --env-file ../.env prune [--dry-run]` (60-day raw archives)
 - Daily run (local only): `cd pipeline && transit-pipeline --env-file ../.env run --date YYYY-MM-DD [--allow-partial]`
+- Leave a route out of every published date: add it to `scope.not_in_realtime_feed`, push, then `gh workflow run remove-route.yml -f route=R -f reason="..."`. No raw data needed. Locally: `cd pipeline && transit-pipeline --env-file ../.env remove-route --route R --reason "..." --no-publish [--out DIR]`
 - Site data (dashboard JSON and downloads from processed/): `cd pipeline && transit-pipeline --env-file ../.env site-data --out DIR [--from-dir LOCAL_OUT]`
 - Nightly job (process, check, publish to R2): runs only in GitHub Actions. Re-publish dates by dispatching the Daily pipeline workflow (`gh workflow run daily-pipeline.yml -f date="D1 D2"`). Locally: `cd pipeline && transit-pipeline --env-file ../.env daily --date YYYY-MM-DD --no-publish [--out DIR]` (publishing locally is refused: results differ slightly by platform)
 - Feed probe: `node --env-file=.env scripts/probe-feeds.mjs`

@@ -7,6 +7,7 @@ the next run, oldest date first. Dates whose real-time data isn't final yet are 
 from __future__ import annotations
 
 import io
+import json
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from .agencies import Agency
 from .checks import route_day_types, run_checks, weekday_class
 from .config import DailySettings, Thresholds
 from .publish import pending_service_dates, processed_key, publish_files, published_dates
-from .run import DataNotFinal, process_service_date, render_outputs
+from .run import DataNotFinal, process_service_date, render_outputs, run_record_path
 from .storage import Store
 
 
@@ -44,6 +45,25 @@ def comparison_metrics(store: Store, agency: Agency, today: dict[str, str], hist
                 rows.append(loaded[d].filter(pl.col("route_id") == route))
             break
     return pl.concat(rows, how="vertical_relaxed") if rows else None
+
+
+# A rerun may capture this much less of its window than the published version (the window itself can change).
+RERUN_CAPTURE_TOLERANCE = 0.02
+
+
+def lost_raw_data(store: Store, agency: str, meta: dict) -> str | None:
+    """Why a date's rerun must not replace its published version: its raw data is (partly) gone, since retention
+    deletes archives, and publishing would swap good figures for "no data"."""
+    key = processed_key(agency, run_record_path(meta["service_date"]))
+    if not store.exists(key):
+        return None
+    published = json.loads(store.get(key).body).get("collector") or {}
+    for feed, old in published.items():
+        new = meta["collector"].get(feed, {"captured": 0, "expected": 0})
+        was, now = (c["captured"] / c["expected"] if c["expected"] else 0.0 for c in (old, new))
+        if now < was - RERUN_CAPTURE_TOLERANCE:
+            return f"raw {feed} covers {now:.1%} of the date, the published version had {was:.1%}"
+    return None
 
 
 def run_daily(
@@ -86,6 +106,9 @@ def run_daily(
 
         zip_bytes = store.get(out.meta["schedule"]["key"]).body
         out.meta["route_day_types"] = route_day_types(zip_bytes, d)
+        if publish and (lost := lost_raw_data(store, agency.key, out.meta)):
+            results.append({**r, "status": "error", "error": f"not published: {lost}"})
+            continue
         checks = run_checks(
             out.trips,
             out.metrics,

@@ -37,14 +37,16 @@ processed/{agency}/
   strings, exactly as in the GTFS schedule or the real-time feed. `route_type` follows GTFS: `3` bus,
   `1` Metrorail, `0` Metromover.
 - **Files** are Parquet (zstd). The run record lists the SHA-256 of each data file. Re-running a date with
-  the same inputs, code and environment gives byte-identical files. Published dates are made only by the
-  nightly workflow (GitHub's Linux runner, libraries pinned in `pipeline/constraints.txt`); another platform
+  the same inputs, code and environment gives byte-identical files (an adjusted date is the exception, below).
+  Published dates are made only by the project's workflows (GitHub's Linux runner, libraries pinned in `pipeline/constraints.txt`); another platform
   can differ in the last floating-point digit, enough to move a rare stop time across an on-time boundary.
 - **Empty values.** A null means "not defined" (e.g. a rate with nothing to divide by), never zero.
 - Each date is published once. Fixes to the method apply to later dates; the run record's
   `pipeline_version` says which code made a file. Before launch, days already
   published were republished when a rule was corrected: Nov 18–24, 2026 on Nov 25, and Nov 18–28 on Nov 29
-  (the last-stop rule).
+  (the last-stop rule). A route left out later is removed from every published date by recalculating the stored
+  tables; the run record's `adjustments` lists it. On those dates `accuracy` and the report counts under `arrivals`
+  still include the route, and the totals' median and 90th percentile delays come from times rounded to the second.
 
 ## trips
 
@@ -207,6 +209,7 @@ of a schedule change.
 | `routes_needing_review` | Routes with at least `review_zero_observation_min_judged` judged trips and none observed. |
 | `route_scope` | Which routes counted (from Nov 25, 2026): `route_list` (the Swiftly route list used: `key`, `sha256`, `fetched_utc`, `short_names`; the newest one fetched before the date was final, or null), `not_in_route_list`, `config_not_tracked`, `candidate_shares` (observed ÷ judged trips for each route that could be left out, judged as if counted), `auto_tracked` (route → the date it joined automatically, carried forward), `not_tracked` (the routes left out). |
 | `route_day_types` | Per route ID and aggregate row: `weekday`, `saturday` or `sunday`, the calendar pattern most of its trips follow that day. Jump flags compare each route with its last date of the same type. |
+| `adjustments` | Changes made to the stored results after the date was published, if any: `action` (`remove_route`), `route`, `reason`, `pipeline_version` (the code that made the change). |
 | `alerts` | Events for the owner, each raised once: `route_not_reporting`, `not_tracked_route_reporting`, `route_auto_tracked`, `route_list_added`, `route_list_removed`, `route_list_stale` (newest list fetched over 48 h before the date was final), `route_list_missing`. The nightly workflow fails after publishing when there are any, so GitHub emails the owner. |
 | `arrivals` | Estimation counts: `trips_tracked`, `reports_kept`, reports dropped by reason (`off_shape`, `backward`, `jump`), `trips_with_multiple_vehicles`, `trips_continued` (tracks that ended within `continue_max_short_m` of the last stop and continued with the vehicle's next reports), `last_stops_reached_by_continuation`, `stop_estimates`, `departures_estimated`, `events_uncertain`, `timepoints_judged`. |
 | `frequent_route_directions` | Rows in `headways`. |
