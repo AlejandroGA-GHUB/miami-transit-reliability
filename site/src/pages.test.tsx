@@ -301,6 +301,20 @@ describe("route page", () => {
     expect(waits).not.toContain("Wed, Nov 18");
   });
 
+  it("says a day had no service instead of showing empty figures", () => {
+    const r = { ...route("3"), daily: route("3").daily.filter((d) => d.service_date !== "2026-11-17") };
+    for (const tab of ["summary", "trips", "headways", "list"]) {
+      const t = text(renderToStaticMarkup(<RouteView index={index} route={routeWithDay(r, "2026-11-17")} query={{ tab, by: "time_of_day", period: "2026-11-17" }} />));
+      expect(t).toContain("no service planned for Tue, Nov 17");
+      expect(t).not.toContain("No data in this period");
+    }
+    const latest = { ...r, daily: r.daily.filter((d) => d.service_date !== index.latest_date) };
+    expect(text(renderToStaticMarkup(<RouteView index={index} route={latest} query={{ period: "1d" }} />))).toContain("no service planned for");
+    // A day with service, and periods of several days, keep their figures.
+    expect(text(renderToStaticMarkup(<RouteView index={index} route={r} query={{ period: "2026-11-18" }} />))).not.toContain("no service planned");
+    expect(text(renderToStaticMarkup(<RouteView index={index} route={r} query={{ period: "7d" }} />))).not.toContain("no service planned");
+  });
+
   it("lists the trips behind the numbers", () => {
     const t = text(renderToStaticMarkup(<RouteView index={index} route={route("3")} query={{ tab: "list" }} />));
     expect(t).toContain("9:30 AM Direction 1 Unobserved"); // route 3 has no direction names: numbered from 1

@@ -44,6 +44,12 @@ export function withDay(o: Overview, day: DayFile): Overview {
 }
 
 /** A route with a picked date added: its figures are in its daily rows, its breakdowns in the date's own file. */
+/** The single published day picked, if the route had no service planned for it (then there's nothing to measure). */
+export function dayWithoutService(r: RouteDetail, index: SiteIndex, p: Period): DayKey | null {
+  const day = isDay(p) ? p : p === "1d" ? (index.latest_date as DayKey) : null;
+  return day && index.dates.includes(day) && !r.daily.some((x) => x.service_date === day) ? day : null;
+}
+
 export function routeWithDay(r: RouteDetail, d: DayKey, detail?: DayRoutes | null): RouteDetail {
   return {
     ...r,
