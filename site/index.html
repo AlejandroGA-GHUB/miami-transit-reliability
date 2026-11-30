@@ -3,14 +3,43 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="An independent daily record of Miami-Dade transit service: unobserved trips, on-time performance and headways, measured from the public real-time feed." />
-    <title>Miami Transit Record</title>
+    <title>Miami Transit Record: daily Miami-Dade bus and train reliability</title>
+    <meta name="description" content="An independent daily record of Miami-Dade buses and trains: which scheduled trips showed up, how close to their times buses ran, and how evenly they came." />
+    <link rel="canonical" href="https://miamitransitrecord.com/" />
+    <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/favicon-96.png" sizes="96x96" type="image/png" />
     <link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Miami Transit Record" />
+    <meta property="og:title" content="Miami Transit Record" />
+    <meta property="og:description" content="Is Miami-Dade transit running as scheduled? An independent daily record of its buses and trains." />
+    <meta property="og:url" content="https://miamitransitrecord.com/" />
+    <meta property="og:image" content="https://miamitransitrecord.com/social-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Miami Transit Record: is Miami-Dade transit running as scheduled?" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebSite",
+        "name": "Miami Transit Record",
+        "url": "https://miamitransitrecord.com/"
+      }
+    </script>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <h1>Miami Transit Record</h1>
+      <p>
+        An independent daily record of Miami-Dade buses and trains, comparing the county's schedule with the public live
+        feed. The dashboard needs JavaScript; the methodology and code are on
+        <a href="https://github.com/AlejandroGA-GHUB/miami-transit-reliability">GitHub</a>.
+      </p>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
