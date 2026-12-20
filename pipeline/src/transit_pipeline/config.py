@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
 
 import yaml
+
+from .gtfs_time import parse_gtfs_time
 
 DEFAULT_PATH = Path(__file__).resolve().parents[2] / "config.yaml"
 
@@ -102,12 +105,18 @@ def load_retention_days(path: Path | None = None) -> int:
 
 @dataclass(frozen=True)
 class DidNotRun:
-    """A reviewed day when a route the schedule lists did not run (the schedule lacks the holiday exception)."""
+    """A reviewed day, or the part of one before a set time, when a route the schedule lists did not run."""
 
     route: str  # route_short_name
     service_date: date
     reason: str
     source: str  # a public page that says the service doesn't run that day
+    before: str | None = None  # "HH:MM" local: only trips scheduled to start before it; None = the whole day
+
+    @property
+    def before_s(self) -> int | None:
+        """`before` as a GTFS time (seconds), to compare with scheduled departures."""
+        return None if self.before is None else parse_gtfs_time(f"{self.before}:00")
 
 
 def load_did_not_run(path: Path | None = None) -> tuple[DidNotRun, ...]:
@@ -122,9 +131,13 @@ def load_did_not_run(path: Path | None = None) -> tuple[DidNotRun, ...]:
             service_date=d if isinstance(d, date) else date.fromisoformat(str(d)),
             reason=str(e.get("reason") or ""),
             source=str(e.get("source") or ""),
+            before=e.get("before"),
         )
         if not entry.reason or not entry.source:
             raise ValueError(f"did_not_run entry for {entry.route} on {entry.service_date} needs a reason and a source")
+        # Unquoted, YAML 1.1 reads 14:00 as the number 840.
+        if entry.before is not None and not re.fullmatch(r"\d\d:[0-5]\d", str(entry.before)):
+            raise ValueError(f'did_not_run entry for {entry.route} on {entry.service_date}: before must be "HH:MM"')
         entries.append(entry)
     return tuple(entries)
 

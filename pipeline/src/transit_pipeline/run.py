@@ -122,16 +122,19 @@ def process_service_date(
     cache = FeedCache(store)
     sel = select_version(list_versions(store, agency.key), cache.get, service_date, agency.timezone)
     listed = scheduled_trips(sel.feed, service_date, agency.timezone)
-    # Reviewed days a route didn't run although the schedule lists it: its trips leave the schedule, as if the
-    # schedule had the exception. Reports that still name those trips stay matched (see `unmatched` below).
+    # Reviewed days (or mornings) a route didn't run although the schedule lists it: its trips leave the schedule,
+    # as if the schedule had the exception. Reports that still name those trips stay matched (see `unmatched` below).
     scheduled, did_not_run_record = listed, []
     for e in load_did_not_run() if did_not_run is None else did_not_run:
         if e.service_date == service_date:
-            on_route = pl.col("route_short_name") == e.route
-            did_not_run_record.append(
-                {"route": e.route, "trips": scheduled.filter(on_route).height, "reason": e.reason, "source": e.source}
-            )
-            scheduled = scheduled.filter(~on_route)
+            removed = pl.col("route_short_name") == e.route
+            record = {"route": e.route, "reason": e.reason, "source": e.source}
+            if e.before_s is not None:
+                starts_at = service_day_origin(service_date, agency.timezone) + timedelta(seconds=e.before_s)
+                removed &= pl.col("start_utc") < starts_at
+                record["before"] = e.before
+            did_not_run_record.append({**record, "trips": scheduled.filter(removed).height})
+            scheduled = scheduled.filter(~removed)
     window = observation_window(scheduled)
     if window is None:
         raise LookupError(f"no trips scheduled on {service_date}")

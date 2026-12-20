@@ -65,6 +65,10 @@ date, and joins by the same rule as any other route.
 On Thanksgiving the schedule listed 230 Coral Gables Trolley trips that the city doesn't run. Left in, they moved
 the day's unobserved rate from 12.3% to 16.0%. Removals need a public source, so "it looked wrong" isn't enough.
 
+The same rule covers part of a day. On Dec 19–20 the county's notice said Metromover service would begin at 2 PM, so
+trips scheduled to start before then are removed. On Dec 17–18 Metromover's unobserved rate also rose (39% and 53%),
+but no notice was found for those days, so they stay counted.
+
 ### A trip shown as canceled that ran is a normal trip (Nov 25)
 On Nov 24, 143 of 147 trips the feed had marked canceled ran. All 143 had been shown canceled for exactly 5.5
 hours and restored 2–14 hours before their start, which looks like one batch edit. The site shows them as context

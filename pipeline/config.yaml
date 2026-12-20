@@ -149,9 +149,9 @@ headways:
   min_observed_share: 0.8
 
 # Reviewed days a tracked route didn't run although the county's schedule lists it (the schedule lacks the
-# holiday exception). Its trips that day leave the schedule, as if the exception were there, and the run
-# record lists them under did_not_run. Each entry needs a reason and a public source. Re-run (or republish)
-# a date already processed after adding it.
+# exception). Its trips that day leave the schedule, as if the exception were there, and the run record lists
+# them under did_not_run. With `before` (local time, quoted "HH:MM"), only trips scheduled to start before it.
+# Each entry needs a reason and a public source. Re-run (or republish) a date already processed after adding it.
 did_not_run:
   - route: CGABLE   # Coral Gables Trolley
     date: "2026-11-26"
@@ -161,6 +161,28 @@ did_not_run:
     date: "2026-12-25"
     reason: "Christmas Day: the trolley doesn't run."
     source: "https://www.coralgables.com/department/parking-department/trolley"
+  # Metromover, notice read 2026-12-20: "On Dec. 19-20, Brickell and Omni Loop service will begin at 2 p.m. Inner
+  # Loop service will operate along the Outer Loop, bypassing Miami Avenue Station, from 2 p.m. on."
+  - route: MMI
+    date: "2026-12-19"
+    before: "14:00"
+    reason: "Metromover service began at 2 PM (county notice)."
+    source: &metromover "https://www.miamidade.gov/global/transportation/metromover.page"
+  - route: MMO
+    date: "2026-12-19"
+    before: "14:00"
+    reason: "Metromover service began at 2 PM (county notice)."
+    source: *metromover
+  - route: MMI
+    date: "2026-12-20"
+    before: "14:00"
+    reason: "Metromover service began at 2 PM (county notice)."
+    source: *metromover
+  - route: MMO
+    date: "2026-12-20"
+    before: "14:00"
+    reason: "Metromover service began at 2 PM (county notice)."
+    source: *metromover
 
 # Reviewed names for route directions the schedule can't name well (directions.py names the rest from
 # headsigns, last stops or compass direction; the site shows "Direction 1/2" where nothing works).

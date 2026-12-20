@@ -27,8 +27,9 @@ behind the main choices, and what was measured, are in `decisions.md`.
   (e.g. `25:10:00`) belong to the previous service date.
 - **Reviewed "didn't run" days** (`did_not_run` in `pipeline/config.yaml`): when the schedule lists a route on
   a day it publicly doesn't run (a holiday exception missing from the county's schedule), its trips that day
-  are removed, as if the schedule had the exception. Each entry needs a public source, and the run record
-  lists the removed trips.
+  are removed, as if the schedule had the exception. When service publicly starts late, only the trips
+  scheduled to start before that time are removed. Each entry needs a public source, and the run record lists
+  how many trips were removed.
 - A day's real-time data is read from 1 hour before its first scheduled departure to 1 hour after its last
   scheduled arrival (the observation window). Real-time reports count for a service date only when their
   `start_date` is that date (a cancellation without a `start_date` counts too).

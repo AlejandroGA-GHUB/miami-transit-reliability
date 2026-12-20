@@ -195,6 +195,36 @@ def test_a_reviewed_did_not_run_day_removes_the_route_from_the_schedule() -> Non
     assert base.meta["did_not_run"] == []
 
 
+def test_a_did_not_run_entry_can_cover_only_the_trips_before_a_time() -> None:
+    from transit_pipeline.config import DidNotRun
+
+    base = run(golden_store())
+    skip = [DidNotRun("3", D, "late start", "https://example.org/r3", before="09:30")]
+    out = process_service_date(golden_store(), AGENCIES["miami"], D, THRESHOLDS, NOW, did_not_run=skip)
+    # The 9:30 trip runs: service begins at that time.
+    assert set(base.trips["trip_id"]) - set(out.trips["trip_id"]) == {"T10", "T11", "T12"}
+    assert out.meta["did_not_run"] == [
+        {"route": "3", "trips": 3, "before": "09:30", "reason": "late start", "source": "https://example.org/r3"}
+    ]
+    kept = {r["trip_id"]: r["status"] for r in base.trips.iter_rows(named=True)}
+    assert all(kept[r["trip_id"]] == r["status"] for r in out.trips.iter_rows(named=True))
+
+
+def test_did_not_run_before_must_be_a_quoted_time(tmp_path) -> None:
+    import pytest
+
+    from transit_pipeline.config import load_did_not_run
+
+    cfg = tmp_path / "config.yaml"
+    entry = 'did_not_run:\n  - {{route: X, date: "2026-11-26", reason: r, source: s, before: {}}}\n'
+    cfg.write_text(entry.format('"14:00"'), encoding="utf-8")
+    assert load_did_not_run(cfg)[0].before_s == 14 * 3600
+    for wrong in ("14:00", '"2 PM"'):  # unquoted, YAML reads 14:00 as a number
+        cfg.write_text(entry.format(wrong), encoding="utf-8")
+        with pytest.raises(ValueError, match="before"):
+            load_did_not_run(cfg)
+
+
 def test_did_not_run_entries_need_a_source(tmp_path) -> None:
     import pytest
 

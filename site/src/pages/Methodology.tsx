@@ -183,8 +183,8 @@ export function MethodologyView(props: { index: SiteIndex }) {
             weekday bus trips).
           </li>
           <li>
-            <strong>Days a route doesn't run:</strong> when the schedule wrongly lists a route on a holiday, its trips are
-            removed, each time with a public source.
+            <strong>Days a route doesn't run:</strong> when the schedule wrongly lists a route on a holiday, or before a late
+            start, those trips are removed, each time with a public source.
           </li>
           <li>Gaps in our recording reduce coverage. Affected trips are marked "no data".</li>
           <li>Everything depends on the public feed, which may differ from the county's internal data.</li>
