@@ -182,9 +182,8 @@ def process_service_date(
 
     obs = trip_observations(vp, service_date)
     minutes = CapturedMinutes(captured)
-    judged_all = classify_trips(
-        scheduled, obs, canceled_trip_ids(tu, service_date), minutes, thresholds, not_tracked_routes=frozenset()
-    )
+    canceled = canceled_trip_ids(tu, service_date, scheduled)
+    judged_all = classify_trips(scheduled, obs, canceled, minutes, thresholds, not_tracked_routes=frozenset())
     history = load_history(store, agency.key, service_date)
     route_list = select_route_list(store, agency.key, final_at)
     left_out, scope = route_scope(judged_all, route_list, thresholds, history, service_date)

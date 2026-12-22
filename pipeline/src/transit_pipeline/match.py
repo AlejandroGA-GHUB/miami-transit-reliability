@@ -2,7 +2,7 @@
 
 Statuses (docs/methodology.md):
   observed    enough position reports with forward progress
-  canceled    explicitly CANCELED in trip updates (and not observed)
+  canceled    CANCELED in trip updates, not taken back before its start (and not observed)
   no_data     not observed, and the collector missed too much of the trip's span to judge it
   unobserved  everything else ("didn't appear in the feed", which is not the same as "didn't run")
   not_tracked the route is left out of every rate (see scope.py: not in Swiftly's route list, or a config
@@ -73,16 +73,26 @@ def trip_observations(vp: pl.DataFrame, service_date: date) -> pl.DataFrame:
     )
 
 
-def canceled_trip_ids(tu: pl.DataFrame, service_date: date) -> pl.DataFrame:
+def canceled_trip_ids(tu: pl.DataFrame, service_date: date, scheduled: pl.DataFrame) -> pl.DataFrame:
+    """Scheduled trips the feed ever marked CANCELED, and whether it took that back.
+
+    A cancellation is withdrawn when the feed lists the trip as SCHEDULED again before its scheduled start and
+    doesn't cancel it after that. A trip that only disappears from trip updates stays canceled.
+    `canceled_first_seen_utc` is when the cancellation that stood began: null if it was withdrawn.
+    """
     d = format_gtfs_date(service_date)
+    at, canceled = pl.col("snapshot_utc"), pl.col("schedule_relationship") == "CANCELED"
+    restored = (pl.col("schedule_relationship") == "SCHEDULED") & (at < pl.col("start_utc"))
     return (
-        tu.filter(
-            (pl.col("schedule_relationship") == "CANCELED")
-            & pl.col("trip_id").is_not_null()
-            & ((pl.col("start_date") == d) | pl.col("start_date").is_null())
-        )
+        tu.filter((pl.col("start_date") == d) | pl.col("start_date").is_null())
+        .join(scheduled.select("trip_id", "start_utc"), on="trip_id")
+        .with_columns(last_restored=at.filter(restored).max().over("trip_id"))
+        .filter(canceled)
         .group_by("trip_id")
-        .agg(canceled_first_seen_utc=pl.col("snapshot_utc").min())
+        .agg(
+            canceled_first_seen_utc=at.filter(pl.col("last_restored").is_null() | (at > pl.col("last_restored"))).min()
+        )
+        .with_columns(cancellation_withdrawn=pl.col("canceled_first_seen_utc").is_null())
         .sort("trip_id")
     )
 
@@ -152,6 +162,7 @@ def classify_trips(
             n_report_minutes=pl.col("n_report_minutes").fill_null(0),
             n_vehicles=pl.col("n_vehicles").fill_null(0),
             canceled_in_feed=pl.col("canceled_first_seen_utc").is_not_null(),
+            cancellation_withdrawn=pl.col("cancellation_withdrawn").fill_null(False),
             collector_coverage=pl.struct("start_utc", "end_utc").map_elements(
                 lambda r: round(captured.share(r["start_utc"], r["end_utc"]), 4), return_dtype=pl.Float64
             ),

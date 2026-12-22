@@ -72,8 +72,9 @@ carry.
 | `last_seen_utc` | datetime | Last report time. Null if never seen. |
 | `stop_sequence_advance` | int32 | Highest minus lowest `current_stop_sequence` reported. Null if never seen. |
 | `straight_line_m` | float64 | Straight-line distance between the first and last reported positions, in meters. Null if never seen. |
-| `canceled_first_seen_utc` | datetime | Collector snapshot time at which trip updates first marked the trip `CANCELED`. Null if never. |
-| `canceled_in_feed` | bool | Trip updates marked the trip canceled at some point. |
+| `canceled_first_seen_utc` | datetime | Collector snapshot time at which trip updates first showed the cancellation that stood (the last one, if the trip was restored in between). Null if there was none. |
+| `canceled_in_feed` | bool | Trip updates marked the trip canceled and didn't take it back before `start_utc`. |
+| `cancellation_withdrawn` | bool | Trip updates marked the trip canceled, then listed it as scheduled again before `start_utc`. Never true together with `canceled_in_feed`. |
 | `collector_coverage` | float64 | Share of the minutes from `start_utc` to `end_utc` in which the collector stored a readable vehicle-positions snapshot (0–1, 4 decimals). |
 | `status` | string | One of `observed`, `canceled`, `unobserved`, `no_data`, `not_tracked` (below). |
 | `seen_briefly` | bool | Had at least one report but didn't qualify as observed. |

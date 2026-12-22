@@ -40,9 +40,10 @@ def vp(trip_id, minute_offsets, *, start=T1_START, seq_step=1, move=0.002, start
     return pl.DataFrame(rows, schema=VP_SCHEMA, orient="row")
 
 
-def tu(trip_id, relationship="CANCELED", start_date="20261117"):
+def tu(trip_id, relationship="CANCELED", start_date="20261117", minute=0):
     row = {
-        "snapshot_utc": T1_START, "feed_ts": 0, "trip_id": trip_id, "route_id": "R1", "direction_id": 0,
+        "snapshot_utc": T1_START + timedelta(minutes=minute), "feed_ts": 0,
+        "trip_id": trip_id, "route_id": "R1", "direction_id": 0,
         "start_date": start_date, "start_time": None, "schedule_relationship": relationship,
         "vehicle_id": None, "ts": None, "stop_time_updates": 0,
     }  # fmt: skip
@@ -57,7 +58,7 @@ DEFAULTS = Thresholds()
 
 def classify(vp_df, tu_df=None, captured=ALL_DAY, t=DEFAULTS):
     tu_df = tu_df if tu_df is not None else pl.DataFrame(schema=TU_SCHEMA)
-    out = classify_trips(SCHED, trip_observations(vp_df, D), canceled_trip_ids(tu_df, D), captured, t)
+    out = classify_trips(SCHED, trip_observations(vp_df, D), canceled_trip_ids(tu_df, D, SCHED), captured, t)
     return {r["trip_id"]: r for r in out.iter_rows(named=True)}
 
 
@@ -113,6 +114,38 @@ def test_canceled_unobserved_and_no_data() -> None:
 def test_observed_beats_canceled() -> None:
     r = classify(vp("T1", [0, 2, 4, 6]), tu("T1"))
     assert r["T1"]["status"] == "observed" and r["T1"]["canceled_in_feed"]
+
+
+def updates(*steps, trip="T1"):
+    """Trip updates for one trip: (minutes from its 06:00 start, relationship)."""
+    return pl.concat([tu(trip, relationship, minute=m) for m, relationship in steps])
+
+
+def test_a_cancellation_withdrawn_before_the_start_does_not_count() -> None:
+    # Overnight, the feed repeats the previous day's cancellations under the new date and clears them by morning.
+    back = updates((-300, "CANCELED"), (-240, "CANCELED"), (-60, "SCHEDULED"))
+    r = classify(vp("T3", [0, 2]), back)["T1"]
+    assert r["status"] == "unobserved" and r["cancellation_withdrawn"]
+    assert not r["canceled_in_feed"] and r["canceled_first_seen_utc"] is None
+    ran = classify(vp("T1", [0, 2, 4, 6]), back)["T1"]
+    assert ran["status"] == "observed" and ran["cancellation_withdrawn"] and not ran["canceled_in_feed"]
+
+
+def test_a_cancellation_that_was_not_withdrawn_in_time_stands() -> None:
+    none = vp("T3", [0, 2])
+    vanished = classify(none, updates((-300, "SCHEDULED"), (-240, "CANCELED")))["T1"]  # then no more updates
+    too_late = classify(none, updates((-30, "CANCELED"), (0, "SCHEDULED")))["T1"]
+    after_start = classify(none, updates((-30, "SCHEDULED"), (5, "CANCELED"), (10, "SCHEDULED")))["T1"]
+    for r in (vanished, too_late, after_start):
+        assert r["status"] == "canceled" and r["canceled_in_feed"] and not r["cancellation_withdrawn"]
+    assert after_start["canceled_first_seen_utc"] == T1_START + timedelta(minutes=5)
+
+
+def test_a_trip_canceled_again_counts_from_the_second_cancellation() -> None:
+    again = updates((-300, "CANCELED"), (-200, "SCHEDULED"), (-40, "CANCELED"), (-35, "CANCELED"))
+    r = classify(vp("T3", [0, 2]), again)["T1"]
+    assert r["status"] == "canceled" and not r["cancellation_withdrawn"]
+    assert r["canceled_first_seen_utc"] == T1_START - timedelta(minutes=40)
 
 
 def test_unmatched_trip_ids_are_reported() -> None:

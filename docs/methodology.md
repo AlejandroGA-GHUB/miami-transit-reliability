@@ -62,7 +62,10 @@ Every scheduled trip gets exactly one status. They're checked in this order:
    Three looks a minute still catch a few more brief appearances than one: Nov 28 and 29, 2026, cut down to
    one snapshot a minute, had unobserved rates 0.2 to 0.4 points higher, mostly on Metromover. Allow for that
    when comparing days before and after Nov 27, 2026.
-3. **Canceled**: trip updates marked the trip `CANCELED` at some point. Being observed overrides this.
+3. **Canceled**: trip updates marked the trip `CANCELED` and didn't take it back before its scheduled start.
+   Taking it back means listing the trip as `SCHEDULED` again; a trip that only disappears from trip updates
+   stays canceled. If a trip is canceled, restored and canceled again, the notice riders got is counted from
+   the last cancellation. Being observed overrides this.
 4. **No data**: the collector captured less than `min_trip_collector_coverage` of the minutes in the
    trip's scheduled span. Left out of every rate rather than counted as unobserved.
 5. **Unobserved**: anything else.

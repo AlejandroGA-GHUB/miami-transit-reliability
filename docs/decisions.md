@@ -71,8 +71,21 @@ but no notice was found for those days, so they stay counted.
 
 ### A trip shown as canceled that ran is a normal trip (Nov 25)
 On Nov 24, 143 of 147 trips the feed had marked canceled ran. All 143 had been shown canceled for exactly 5.5
-hours and restored 2–14 hours before their start, which looks like one batch edit. The site shows them as context
-and leaves them out of the cancellation rate.
+hours and restored 2–14 hours before their start, which looked like one batch edit (it happens most nights; see
+the next entry). Trips that ran are left out of the cancellation rate.
+
+### A cancellation taken back before the start doesn't count (Dec 22)
+On most weeknights the feed shows a large batch of trips as canceled and clears it around 6 AM, long before most of
+them start. From Tuesday to Friday, 98% of the previous weekday's new cancellations (1,861 of 1,895) come back this
+way under the new date; they make up about half of the batch, and the rest is unexplained. Counting any trip ever
+marked canceled made two things wrong. Trips that were restored and then never showed up counted as canceled instead
+of unobserved: 40 of the 306 canceled trips on three days checked (Dec 3, 15 and 20). And riders seemed to get more
+warning than they did, because notice was counted from the overnight batch.
+
+**Result:** those 40 trips are now unobserved, which raises the unobserved rate by 0.4 points on Dec 3, 0.2 on Dec 15
+and nothing on Dec 20. Canceled trips with an hour or more of warning went from 151 to 80 over the three days. Trips
+"shown canceled" that ran went from 383 to 43. A trip that just disappears from the feed after being canceled stays
+canceled, because nothing says it was restored.
 
 ## On time
 
