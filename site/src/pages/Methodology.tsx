@@ -39,9 +39,13 @@ export function MethodologyView(props: { index: SiteIndex }) {
           <dd>
             Its vehicle reported in at least {th.min_reports} different minutes and made progress: it moved at least{" "}
             {plural(Number(th.min_stop_sequence_advance), "stop")} or {th.min_straight_line_m} m.
+            It may not have run the whole way: a bus seen for only part of its trip counts too.
           </dd>
           <dt>Canceled</dt>
-          <dd>The feed marked it canceled, and it wasn't seen running.</dd>
+          <dd>
+            The feed marked it canceled, and it wasn't seen running. If the feed restored the trip before its scheduled
+            start, which often happens overnight, it doesn't count as canceled.
+          </dd>
           <dt>Unobserved</dt>
           <dd>
             Neither. It doesn't prove the trip didn't run: a vehicle with a broken tracker, or logged into the wrong trip,
@@ -80,6 +84,10 @@ export function MethodologyView(props: { index: SiteIndex }) {
           <li>
             Positions over {th.off_shape_m} m off the path, going backward, or faster than{" "}
             {Math.round(Number(th.max_speed_mps) * 3.6)} km/h are dropped as errors.
+          </li>
+          <li>
+            Some buses cross their route on the way to the first stop. Then the stretch where the bus gets farthest along
+            the route is used.
           </li>
           <li>
             A vehicle arrives when it comes within {th.stop_radius_m} m of a stop and departs when it leaves. The last stop
@@ -173,14 +181,17 @@ export function MethodologyView(props: { index: SiteIndex }) {
       <section className="card">
         <h2>Known limits</h2>
         <ul>
-          <li>Unobserved isn't the same as "didn't run".</li>
+          <li>
+            Unobserved isn't the same as "didn't run", and observed isn't the same as "ran in full".
+          </li>
           <li>
             <strong>Metromover inner loop:</strong> the feed often shows fewer cars than scheduled and can't tell a car that
             didn't run from one that didn't report. Its unobserved rate says more about the feed than the service.
           </li>
           <li>
             <strong>Coral Gables Trolley:</strong> the one city-run route in the live feed, counted with Metrobus (about 4% of
-            weekday bus trips).
+            weekday bus trips). The feed often shows fewer trolleys than scheduled and can't tell one that didn't run from
+            one that didn't report, so read its unobserved rate with care.
           </li>
           <li>
             <strong>Days a route doesn't run:</strong> when the schedule wrongly lists a route on a holiday, or before a late

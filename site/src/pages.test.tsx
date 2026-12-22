@@ -352,6 +352,7 @@ describe("route page", () => {
     const r = route("3");
     const t = text(renderToStaticMarkup(<RouteView index={index} route={{ ...r, key: "CGABLE" }} />));
     expect(t).toContain("City of Coral Gables");
+    expect(t).toContain("read its unobserved rate with care");
     expect(t).toContain("comes only from arrivals at the last stop");
     expect(text(renderToStaticMarkup(<RouteView index={index} route={r} />))).not.toContain("City of Coral Gables");
   });

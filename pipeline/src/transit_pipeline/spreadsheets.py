@@ -64,13 +64,15 @@ DAILY = [
         "count",
         "Scheduled trips, except those with no data. The trip rates use these.",
     ),
-    Column("Trips observed", _field("observed"), "count", "Seen running in the live feed."),
+    Column(
+        "Trips observed", _field("observed"), "count", "Seen running in the live feed, for all or part of the trip."
+    ),
     Column("Trips canceled", _field("canceled"), "count", "Marked canceled in the live feed, and not seen running."),
     Column(
         "Trips unobserved",
         _field("unobserved"),
         "count",
-        "Never showed up in the live feed and weren't canceled. Not proof that a trip didn't run.",
+        "Didn't show up in the live feed, or only briefly, and weren't canceled. Not proof that a trip didn't run.",
     ),
     Column("Trips with no data", _field("no_data"), "count", "We recorded too little of the trip's time to judge it."),
     Column("% observed", _field("observed_rate"), "percent", "Trips observed out of trips judged."),

@@ -74,6 +74,12 @@ Every scheduled trip gets exactly one status. They're checked in this order:
 logged in at all looks the same. The measure is "scheduled service that didn't appear in the public feed",
 which is what a rider using a real-time app experiences.
 
+**Observed isn't "ran in full".** Three minutes of reports with some movement are enough, so a trip cut short
+counts as observed. The unobserved rate is therefore neither an upper nor a lower limit on missed service. On
+Dec 3, 15 and 20, 2026, 277 of 13,722 observed bus trips reached under 10% of their stops and were seen for under
+a quarter of their scheduled minutes; counting them as missing would have moved the bus unobserved rate from 5.4%
+to 7.3%.
+
 **Rates**
 
 - judged = scheduled − no data − not tracked
@@ -205,13 +211,18 @@ Each night, every unpublished final date is processed and checked before anythin
 ## 9. Known limitations
 
 - Everything depends on the public feed as published, which may differ from the county's internal data.
-- Unobserved isn't the same as "didn't run" (section 3).
+- Unobserved isn't the same as "didn't run", and observed isn't the same as "ran in full" (section 3).
 - Metromover inner loop (MMI): the feed often shows fewer cars than the schedule needs. On Nov 18–19,
   cars reporting at once were 0.17–0.85 of the cars the schedule had in service, varying by hour and by
   day; the outer loop (MMO) was mostly 0.8–1.07. The cars that do report cover trips at the scheduled
   rate, so the missing trips are cars absent from the feed. The feed can't tell a car that didn't run from
   one that ran without reporting, so MMI's unobserved rate mostly measures feed coverage. Its headway rows
   are flagged as low coverage.
+- Coral Gables Trolley (CGABLE): 31% of its trips were unobserved over Nov 18 – Dec 21, 2026 (26% to 43% each day),
+  about five times the rate of all buses. On the two weekdays checked hour by hour (Dec 3 and 15), fewer trolleys
+  were reporting than the schedule had in service in most hours. As with the inner loop, the feed can't tell a
+  trolley that didn't run from one that ran without reporting. It counts in the bus figures: without it, the bus
+  unobserved rate over those days would be 5.1% instead of 6.0%.
 - Stop times are estimated from reports about 20 seconds apart (a minute before Nov 27, 2026). Accuracy is
   measured against the same GPS (section 7).
 - On-time uses a common US window, not a confirmed county definition (section 5).

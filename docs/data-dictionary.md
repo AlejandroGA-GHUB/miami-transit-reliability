@@ -41,10 +41,11 @@ processed/{agency}/
   Published dates are made only by the project's workflows (GitHub's Linux runner, libraries pinned in `pipeline/constraints.txt`); another platform
   can differ in the last floating-point digit, enough to move a rare stop time across an on-time boundary.
 - **Empty values.** A null means "not defined" (e.g. a rate with nothing to divide by), never zero.
-- Each date is published once. Fixes to the method apply to later dates; the run record's
-  `pipeline_version` says which code made a file. Before launch, days already
-  published were republished when a rule was corrected: Nov 18–24, 2026 on Nov 25, and Nov 18–28 on Nov 29
-  (the last-stop rule). A route left out later is removed from every published date by recalculating the stored
+- A date is republished only when a rule is corrected and its raw data still exists; the run record's
+  `pipeline_version` says which code made a file. So far: Nov 18–24, 2026 on Nov 25, Nov 18–28 on Nov 29 (the
+  last-stop rule), and Nov 18 – Dec 21 from Dec 22 (following the real run, and cancellations taken back before the
+  start; both in `decisions.md`). Files made before that last correction have no `cancellation_withdrawn` column.
+- A route left out later is removed from every published date by recalculating the stored
   tables; the run record's `adjustments` lists it. On those dates `accuracy` and the report counts under `arrivals`
   still include the route, and the totals' median and 90th percentile delays come from times rounded to the second.
 

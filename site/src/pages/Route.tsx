@@ -332,9 +332,9 @@ function TripListTab(props: { index: SiteIndex; route: RouteDetail; query: Query
           info={
             <Explain
               parts={[
-                { q: "Unobserved", a: "Never appeared in the live feed. \"Seen briefly\" means a vehicle showed for a moment, too little to count." },
-                { q: "Canceled", a: "Marked canceled, and not seen running." },
-                { q: "Shown canceled, ran", a: "Marked canceled at some point, but ran. Counts as a normal trip." },
+                { q: "Unobserved", a: "Didn't appear in the live feed, or too little to count. \"Seen briefly\" means a vehicle showed for a moment." },
+                { q: "Canceled", a: "Marked canceled, not restored before its start, and not seen running." },
+                { q: "Shown canceled, ran", a: "Marked canceled and not restored before its start, but ran. Counts as a normal trip." },
                 { q: "How far back?", a: `The last ${route.trip_detail_days} days.` },
               ]}
             />

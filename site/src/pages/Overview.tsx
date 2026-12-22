@@ -144,6 +144,7 @@ export function CancellationPanel(props: { detail: TripDetailSummary | undefined
           lead="How much warning riders got before a canceled trip."
           parts={[
             { q: "How is it measured?", a: "From when the live feed first showed the trip as canceled to its scheduled start." },
+            { q: "What if it was taken back?", a: "Trips the feed restored before their start aren't counted here." },
             { q: "How far back?", a: `The last ${props.days} days at most.` },
           ]}
         />

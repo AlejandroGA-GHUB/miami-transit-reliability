@@ -105,11 +105,15 @@ export const METRICS: readonly MetricDef[] = [
     source: "summary",
     kind: "rate",
     better: "lower",
-    about: "Scheduled trips that never showed up in the live feed and weren't canceled.",
+    about: "Scheduled trips that didn't show up in the live feed, or only briefly, and weren't canceled.",
     more: () => [
       {
         q: "Does that mean they didn't run?",
-        a: "Not always. A bus with its tracker off, or logged into the wrong trip, looks the same. Read it as an upper limit on missing trips.",
+        a: "Not always. A bus with its tracker off, or logged into the wrong trip, looks the same.",
+      },
+      {
+        q: "Could it miss some?",
+        a: "Yes. A bus seen for only part of its trip counts as observed, even if it didn't finish.",
       },
     ],
   },
@@ -121,6 +125,12 @@ export const METRICS: readonly MetricDef[] = [
     kind: "rate",
     better: "lower",
     about: "Scheduled trips the live feed marked as canceled and that weren't seen running.",
+    more: () => [
+      {
+        q: "What if a cancellation is taken back?",
+        a: "If the feed restores the trip before its scheduled start, it isn't counted as canceled. This often happens overnight.",
+      },
+    ],
   },
   {
     id: "observed_rate",
@@ -135,6 +145,7 @@ export const METRICS: readonly MetricDef[] = [
         q: "What counts as seen?",
         a: `The vehicle reported its position in at least ${t.min_reports} different minutes and moved along the route.`,
       },
+      { q: "Did it run the whole way?", a: "Not necessarily. A bus seen for only part of its trip counts too." },
     ],
   },
   {
@@ -144,7 +155,7 @@ export const METRICS: readonly MetricDef[] = [
     source: "trip_detail",
     kind: "count",
     better: "lower",
-    about: "Trips the live feed showed as canceled at some point, but that ran anyway.",
+    about: "Trips the live feed showed as canceled and didn't restore before their start, but that ran anyway.",
     more: () => [
       { q: "How are they counted?", a: "As normal trips. They're shown here because riders who saw the cancellation may have given up on them." },
     ],
