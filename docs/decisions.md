@@ -109,6 +109,18 @@ first version gave 50.9%.
 labels found the buses really do run slower than scheduled; see the
 [accuracy report](accuracy-report.md#two-routes-that-stay-low-601-and-602).
 
+### Follow the real run, not the first report (Dec 22)
+A bus is often labeled with its trip while it's still driving to the first stop. If that drive touches the route
+partway along, the bus seems to start there, and every report from the real run then looked like it was going
+backward and was dropped. One route 35 trip on Dec 15 had 3 of its 86 stops timed. From Nov 18 to Dec 21, 2,555
+observed bus trips were seen for over half their minutes but had under 10% of their stops timed. The pipeline now
+looks for the run that gets farthest along the route.
+
+**Result:** on three days checked (Dec 3, 15 and 20), 2.2% to 2.6% more stop checks and 1.9% to 3.9% more bus
+headways, with one existing check lost. Bus on time moved by 0.03 to 0.16 points, and more on the routes hit
+hardest. Stops judged over 30 minutes early, a sign of a wrong track, fell from 47 to 15. The accuracy
+checks didn't change, and couldn't have shown the problem: they only test the reports that were kept.
+
 ## Headways
 
 ### Low-coverage days don't count in rankings (Nov 27)

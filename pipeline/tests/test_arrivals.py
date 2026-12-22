@@ -81,10 +81,50 @@ def test_reports_far_from_the_shape_are_off_shape() -> None:
 def test_clean_track_flattens_jitter_and_drops_backward_jumps_and_repeats() -> None:
     t = np.array([0, 60, 120, 120, 180, 240, 300], dtype=float)
     a = np.array([0, 300, 280, 290, 100, 50_000, 900], dtype=float)
-    tr = clean_track(t, a, back_jitter_m=50, max_speed_mps=40)
+    tr = clean_track(t, a, back_jitter_m=50, max_speed_mps=40, max_gap_s=180)
     np.testing.assert_array_equal(tr.t, [0, 60, 120, 300])
     np.testing.assert_array_equal(tr.a, [0, 300, 300, 900])  # 280 flattened to 300
     assert tr.drops == {"same_time": 1, "backward": 1, "jump": 1}
+
+
+def clean(t, a) -> Track:
+    th = Thresholds()
+    return clean_track(np.array(t, float), np.array(a, float), th.back_jitter_m, th.max_speed_mps, th.max_interp_gap_s)
+
+
+def test_a_bus_crossing_its_route_on_the_way_to_the_first_stop_does_not_start_the_trip_there() -> None:
+    # Labeled with its trip half an hour early, the bus touches the route 6 km along, then runs it from the start.
+    drive_t, drive_a = [0, 20, 40], [6000, 6100, 6200]
+    run_t = np.arange(1800, 1800 + 20 * 51, 20)
+    run_a = np.linspace(0, 10_000, 51)
+    tr = clean([*drive_t, *run_t], [*drive_a, *run_a])
+    np.testing.assert_array_equal(tr.t, run_t)
+    np.testing.assert_allclose(tr.a, run_a)
+    assert tr.drops["other_run"] == 3 and tr.drops["backward"] == 0
+
+
+def test_driving_back_along_the_route_after_the_trip_does_not_erase_it() -> None:
+    run_t, run_a = np.arange(0, 1020, 20), np.linspace(0, 10_000, 51)
+    back_t, back_a = np.arange(1020, 2040, 20), np.linspace(9800, 0, 51)
+    tr = clean([*run_t, *back_t], [*run_a, *back_a])
+    np.testing.assert_array_equal(tr.t[:51], run_t)
+    assert tr.a[-1] == 10_000
+
+
+def test_one_position_far_ahead_does_not_discard_the_reports_after_it() -> None:
+    a = np.linspace(0, 10_000, 51)
+    a[10] += 700  # a GPS error 700 m ahead, within the speed limit for 20 s
+    tr = clean(np.arange(0, 1020, 20), a)
+    assert len(tr.t) == 50 and 200 not in tr.t
+
+
+@given(st.lists(st.tuples(st.integers(1, 400), st.floats(0, 20_000)), min_size=1, max_size=40))
+def test_a_cleaned_track_only_moves_forward_in_time_and_space_at_a_plausible_speed(steps) -> None:
+    th = Thresholds()
+    tr = clean(np.cumsum([dt for dt, _ in steps]), [x for _, x in steps])
+    assert (np.diff(tr.t) > 0).all() and (np.diff(tr.a) >= 0).all()
+    assert (np.diff(tr.a) <= th.max_speed_mps * np.diff(tr.t) + 1e-6).all()
+    assert len(tr.t) + sum(tr.drops.values()) == len(steps)
 
 
 def test_crossing_times_are_exact_for_constant_speed() -> None:
@@ -132,7 +172,7 @@ def test_a_relabeled_vehicle_still_reaches_the_last_stop() -> None:
     ct, ca = continuation(line, after_s=120.0, from_along=1600.0, end_along=2000.0, reports=(t, lat, lon), th=th)
     assert ct.tolist() == [180.0, 240.0]  # after the trip's last report, before the off-shape one
     np.testing.assert_allclose(ca, [1800.0, 2000.0], atol=1.0)
-    track = clean_track(np.concatenate([own_t, ct]), np.concatenate([own_a, ca]), th.back_jitter_m, th.max_speed_mps)
+    track = clean(np.concatenate([own_t, ct]), np.concatenate([own_a, ca]))
     est, gap = crossing_times(track, np.array([2000.0 - th.stop_radius_m]))
     assert 230 < est[0] < 240 and gap[0] == 60.0
 

@@ -25,7 +25,7 @@ from .geometry import ShapeLine, stop_distances
 from .gtfs_time import format_gtfs_date
 from .schedule import GtfsFeed
 
-DROP_REASONS = ("off_shape", "backward", "jump", "same_time")
+DROP_REASONS = ("off_shape", "backward", "jump", "same_time", "other_run")
 
 ARRIVAL_SCHEMA = {
     "trip_id": pl.String,
@@ -101,8 +101,29 @@ def choose_along(
     return out
 
 
-def clean_track(t: np.ndarray, a: np.ndarray, back_jitter_m: float, max_speed_mps: float) -> Track:
-    """Keeps reports in time order that move forward at a plausible speed; small backward jitter is flattened."""
+def clean_track(t: np.ndarray, a: np.ndarray, back_jitter_m: float, max_speed_mps: float, max_gap_s: float) -> Track:
+    """Keeps reports in time order that move forward at a plausible speed; small backward jitter is flattened.
+
+    Starting from the first report is right unless that report isn't part of the run. A bus is often labeled with
+    its trip while still driving to the first stop, and where that drive touches the route partway along, every
+    report of the real run would then look "backward". So when reports were dropped as backward, the run with the
+    most forward progress is kept instead, if it makes more than the first one does.
+    """
+    first = _track_from_first_report(t, a, back_jitter_m, max_speed_mps)
+    if not first.drops["backward"]:
+        return first
+    longest = _longest_run(t, a, back_jitter_m, max_speed_mps, max_gap_s)
+    if _progress_m(longest, max_gap_s) <= _progress_m(first, max_gap_s) + back_jitter_m:
+        return first
+    return longest
+
+
+def _progress_m(track: Track, max_gap_s: float) -> float:
+    """Meters covered between reports close enough in time to estimate stop times from."""
+    return float(np.diff(track.a)[np.diff(track.t) <= max_gap_s].sum())
+
+
+def _track_from_first_report(t: np.ndarray, a: np.ndarray, back_jitter_m: float, max_speed_mps: float) -> Track:
     drops: Counter = Counter()
     kt: list[float] = []
     ka: list[float] = []
@@ -124,6 +145,36 @@ def clean_track(t: np.ndarray, a: np.ndarray, back_jitter_m: float, max_speed_mp
         kt.append(ti)
         ka.append(ai)
     return Track(np.array(kt, dtype=float), np.array(ka, dtype=float), drops)
+
+
+def _longest_run(t: np.ndarray, a: np.ndarray, back_jitter_m: float, max_speed_mps: float, max_gap_s: float) -> Track:
+    """The sequence of reports with the most forward progress, under the same rules as `_track_from_first_report`
+    but starting anywhere and skipping any report. Progress across gaps over `max_gap_s` doesn't count: no stop time
+    can be estimated there. Each report adds a meter, so of two equal runs the one with more reports wins."""
+    on = ~np.isnan(a)
+    drops: Counter = Counter(off_shape=int((~on).sum()))
+    tt, aa = t[on].astype(float), a[on].astype(float)
+    n = len(tt)
+    reach = aa.copy()  # how far along the best run ending at each report has got (jitter flattened)
+    score = np.zeros(n)
+    prev = np.full(n, -1)
+    for j in range(1, n):
+        dt, step = tt[j] - tt[:j], aa[j] - reach[:j]
+        ok = (dt > 0) & (step >= -back_jitter_m) & (step <= max_speed_mps * dt)
+        if not ok.any():
+            continue
+        gain = np.where(dt <= max_gap_s, np.maximum(step, 0.0), 0.0) + 1.0
+        total = np.where(ok, score[:j] + gain, -1.0)
+        i = int(np.argmax(total))
+        score[j], prev[j], reach[j] = total[i], i, max(aa[j], reach[i])
+    keep: list[int] = []
+    j = int(np.argmax(score)) if n else -1
+    while j >= 0:
+        keep.append(j)
+        j = int(prev[j])
+    keep.reverse()
+    drops["other_run"] = n - len(keep)
+    return Track(tt[keep], reach[keep], drops)
 
 
 def crossing_times(track: Track, targets: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
@@ -284,14 +335,18 @@ def infer_arrivals(
                 lo[i] = dist[j] if status[i] == "STOPPED_AT" else dist[max(j - 1, 0)]
         along = choose_along(line, rep["lat"].to_numpy(), rep["lon"].to_numpy(), lo, hi, th.off_shape_m)
         ts = rep["ts"].to_numpy().astype(float)
-        track = clean_track(ts, along, th.back_jitter_m, th.max_speed_mps)
+        track = clean_track(ts, along, th.back_jitter_m, th.max_speed_mps, th.max_interp_gap_s)
         continued = False
         targets = arrival_targets(dist, th)
         if len(track.a) and dist[-1] - th.continue_max_short_m <= track.a[-1] < targets[-1] and vehicle in by_vehicle:
             ct, ca = continuation(line, float(ts.max()), float(track.a[-1]), float(dist[-1]), by_vehicle[vehicle], th)
             if ct.size:
                 track = clean_track(
-                    np.concatenate([ts, ct]), np.concatenate([along, ca]), th.back_jitter_m, th.max_speed_mps
+                    np.concatenate([ts, ct]),
+                    np.concatenate([along, ca]),
+                    th.back_jitter_m,
+                    th.max_speed_mps,
+                    th.max_interp_gap_s,
                 )
                 continued = True
                 stats["trips_continued"] += 1

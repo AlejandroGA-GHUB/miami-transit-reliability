@@ -93,6 +93,9 @@ The feed reports positions, not stop times, so stop times are estimated for each
 3. **Cleaning.** Reports are kept in time order and must move forward. A step back of up to
    `back_jitter_m` is GPS jitter and is flattened to no movement; a larger one is dropped. So is a report
    implying a speed over `max_speed_mps`, or one with the same timestamp as the previous report.
+   Reports are followed from the first one. When that leaves reports behind the vehicle, the run with the
+   most forward progress is looked for as well, starting from any report and under the same rules, and it is
+   used if it gets farther. Progress across a gap over `max_interp_gap_s` doesn't count toward it.
 4. **Crossings.** The arrival at a stop is when the vehicle entered a `stop_radius_m` radius around it,
    and the departure is when it left. Both are interpolated linearly between the report before and the
    report after the crossing.
