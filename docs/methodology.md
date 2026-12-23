@@ -77,8 +77,8 @@ which is what a rider using a real-time app experiences.
 **Observed isn't "ran in full".** Three minutes of reports with some movement are enough, so a trip cut short
 counts as observed. The unobserved rate is therefore neither an upper nor a lower limit on missed service. On
 Dec 3, 15 and 20, 2026, 277 of 13,722 observed bus trips reached under 10% of their stops and were seen for under
-a quarter of their scheduled minutes; counting them as missing would have moved the bus unobserved rate from 5.4%
-to 7.3%.
+a quarter of their scheduled minutes; counting them as missing would have moved the bus unobserved rate from 5.7%
+to 7.6%.
 
 **Rates**
 
@@ -222,7 +222,7 @@ Each night, every unpublished final date is processed and checked before anythin
   about five times the rate of all buses. On the two weekdays checked hour by hour (Dec 3 and 15), fewer trolleys
   were reporting than the schedule had in service in most hours. As with the inner loop, the feed can't tell a
   trolley that didn't run from one that ran without reporting. It counts in the bus figures: without it, the bus
-  unobserved rate over those days would be 5.1% instead of 6.0%.
+  unobserved rate over those days would be 5.4% instead of 6.3%.
 - Stop times are estimated from reports about 20 seconds apart (a minute before Nov 27, 2026). Accuracy is
   measured against the same GPS (section 7).
 - On-time uses a common US window, not a confirmed county definition (section 5).
